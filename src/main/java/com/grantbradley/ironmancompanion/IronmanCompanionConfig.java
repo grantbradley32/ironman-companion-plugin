@@ -13,7 +13,7 @@ public interface IronmanCompanionConfig extends Config
 		position = 1,
 		keyName = "syncEnabled",
 		name = "Sync to phone",
-		description = "Upload your bank, farm runs and Miscellania to the Ironman Companion phone app"
+		description = "Upload your bank, farm runs and Miscellania to the IronOS phone app"
 	)
 	default boolean syncEnabled()
 	{
@@ -24,7 +24,7 @@ public interface IronmanCompanionConfig extends Config
 		position = 2,
 		keyName = "firebaseEmail",
 		name = "App email",
-		description = "The email you use to sign in to the Ironman Companion app"
+		description = "The email you use to sign in to the IronOS app"
 	)
 	default String firebaseEmail()
 	{
@@ -35,7 +35,7 @@ public interface IronmanCompanionConfig extends Config
 		position = 3,
 		keyName = "firebasePassword",
 		name = "App password",
-		description = "Your Ironman Companion app password (stored only on this computer)",
+		description = "Your IronOS app password (stored only on this computer)",
 		secret = true
 	)
 	default String firebasePassword()

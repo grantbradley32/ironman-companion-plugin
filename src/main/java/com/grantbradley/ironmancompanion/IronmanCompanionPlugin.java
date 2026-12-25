@@ -51,7 +51,7 @@ import okhttp3.OkHttpClient;
 @Slf4j
 @PluginDescriptor(
 	name = "IronOS",
-	description = "Syncs your bank, farm runs and Miscellania to the Ironman Companion phone app, and shares level-ups and drops with friends",
+	description = "Syncs your bank, farm runs and Miscellania to the IronOS phone app, and shares level-ups and drops with friends",
 	tags = {"ironman", "bank", "farming", "timers", "herblore", "friends", "phone"}
 )
 public class IronmanCompanionPlugin extends Plugin
