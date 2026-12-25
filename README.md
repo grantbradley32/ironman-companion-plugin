@@ -1,6 +1,6 @@
-# Ironman Companion
+# IronOS
 
-Companion plugin for the **Ironman Companion** phone app. It keeps your account
+RuneLite plugin for the **Ironman Companion** phone app. It keeps your account
 in your pocket and lets you share milestones with friends.
 
 ## What it syncs to the app
@@ -26,7 +26,7 @@ added in the app (and sends them a phone notification):
 ## Setup
 
 1. Install the Ironman Companion app and create an account.
-2. In this plugin's settings, enter the same email and password and turn on
+2. In the IronOS plugin settings, enter the same email and password and turn on
    **Sync to phone**.
 3. Open your bank once.
 

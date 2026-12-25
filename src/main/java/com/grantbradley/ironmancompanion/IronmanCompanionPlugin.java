@@ -50,7 +50,7 @@ import okhttp3.OkHttpClient;
 
 @Slf4j
 @PluginDescriptor(
-	name = "Ironman Companion",
+	name = "IronOS",
 	description = "Syncs your bank, farm runs and Miscellania to the Ironman Companion phone app, and shares level-ups and drops with friends",
 	tags = {"ironman", "bank", "farming", "timers", "herblore", "friends", "phone"}
 )
@@ -104,7 +104,7 @@ public class IronmanCompanionPlugin extends Plugin
 	@Override
 	protected void startUp() throws Exception
 	{
-		log.info("Ironman Companion started");
+		log.info("IronOS started");
 		gson = injectedGson.newBuilder().setPrettyPrinting().create();
 		farming = new FarmingReader(configManager, client);
 		firebase = new FirebaseSync(httpClient, gson, this::chatLater);
@@ -114,7 +114,7 @@ public class IronmanCompanionPlugin extends Plugin
 	@Override
 	protected void shutDown() throws Exception
 	{
-		log.info("Ironman Companion stopped");
+		log.info("IronOS stopped");
 	}
 
 	// ---------- Sharing with friends ----------
@@ -234,7 +234,7 @@ public class IronmanCompanionPlugin extends Plugin
 		}
 		if (gameStateChanged.getGameState() == GameState.LOGGED_IN)
 		{
-			chat("Ironman Companion is running. Open your bank to take a snapshot.");
+			chat("IronOS is running. Open your bank to take a snapshot.");
 		}
 	}
 
