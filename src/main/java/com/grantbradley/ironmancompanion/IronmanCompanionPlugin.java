@@ -1,0 +1,601 @@
+package com.grantbradley.ironmancompanion;
+
+import com.google.gson.Gson;
+import com.google.inject.Provides;
+import java.io.File;
+import java.io.FileWriter;
+import java.io.IOException;
+import java.io.Writer;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ScheduledExecutorService;
+import javax.inject.Inject;
+import lombok.extern.slf4j.Slf4j;
+import net.runelite.api.ChatMessageType;
+import net.runelite.api.Client;
+import net.runelite.api.EnumComposition;
+import net.runelite.api.GameState;
+import net.runelite.api.Item;
+import net.runelite.api.ItemComposition;
+import net.runelite.api.ItemContainer;
+import net.runelite.api.Skill;
+import net.runelite.api.events.ChatMessage;
+import net.runelite.api.events.GameStateChanged;
+import net.runelite.api.events.StatChanged;
+import net.runelite.api.events.ItemContainerChanged;
+import net.runelite.api.events.VarbitChanged;
+import net.runelite.api.Quest;
+import net.runelite.api.QuestState;
+import net.runelite.client.RuneLite;
+import net.runelite.client.callback.ClientThread;
+import net.runelite.client.config.ConfigManager;
+import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.game.ItemManager;
+import net.runelite.client.game.ItemStack;
+import net.runelite.client.plugins.loottracker.LootReceived;
+import net.runelite.client.util.Text;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import net.runelite.client.plugins.Plugin;
+import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.task.Schedule;
+import com.grantbradley.ironmancompanion.farming.FarmingReader;
+import okhttp3.OkHttpClient;
+
+@Slf4j
+@PluginDescriptor(
+	name = "Ironman Companion",
+	description = "Syncs your bank, farm runs and Miscellania to the Ironman Companion phone app, and shares level-ups and drops with friends",
+	tags = {"ironman", "bank", "farming", "timers", "herblore", "friends", "phone"}
+)
+public class IronmanCompanionPlugin extends Plugin
+{
+	// The game's id for the bank's item container
+	private static final int BANK_CONTAINER_ID = 95;
+
+	// Snapshots are saved here: ~/.runelite/ironman-companion/bank.json
+	private static final File SNAPSHOT_DIR = new File(RuneLite.RUNELITE_DIR, "ironman-companion");
+
+	@Inject
+	private Client client;
+
+	@Inject
+	private ItemManager itemManager;
+
+	@Inject
+	private ClientThread clientThread;
+
+	@Inject
+	private ConfigManager configManager;
+
+	// Kingdom of Miscellania: approval (0-127) and coffer, from the game's varbits
+	private static final int MISC_APPROVAL = 72;
+	private static final int MISC_COFFERS = 74;
+	private static final int THRONE_OF_MISCELLANIA = 359; // quest progress varp
+	private static final String GROUP = "ironmancompanion";
+
+	@Inject
+	private IronmanCompanionConfig config;
+
+	@Inject
+	private OkHttpClient httpClient;
+
+	@Inject
+	private ScheduledExecutorService executor;
+
+	private FirebaseSync firebase;
+	private String lastUploadedTimers;
+
+	// Last known state of each timer, so we only announce "ready" once
+	private final Map<String, String> lastStates = new HashMap<>();
+
+	@Inject
+	private Gson injectedGson;
+
+	private Gson gson;
+	private FarmingReader farming;
+
+	@Override
+	protected void startUp() throws Exception
+	{
+		log.info("Ironman Companion started");
+		gson = injectedGson.newBuilder().setPrettyPrinting().create();
+		farming = new FarmingReader(configManager, client);
+		firebase = new FirebaseSync(httpClient, gson, this::chatLater);
+		lastUploadedTimers = null;
+	}
+
+	@Override
+	protected void shutDown() throws Exception
+	{
+		log.info("Ironman Companion stopped");
+	}
+
+	// ---------- Sharing with friends ----------
+
+	private static final Pattern COLLECTION_LOG = Pattern.compile("New item added to your collection log: (.+)");
+	private static final Pattern QUEST_DONE = Pattern.compile("[Cc]ongratulations, you've completed a quest: (.+?)\\.?$");
+	private static final Pattern COMBAT_TASK = Pattern.compile("[Cc]ongratulations, you've completed an? (\\w+) combat task: (.+?)\\.?( \\(.*)?$");
+
+	// Levels seen since logging in; the first value for each skill is only a baseline
+	private final Map<Skill, Integer> knownLevels = new HashMap<>();
+
+	@Subscribe
+	public void onStatChanged(StatChanged event)
+	{
+		Skill skill = event.getSkill();
+		int level = client.getRealSkillLevel(skill);
+		Integer before = knownLevels.put(skill, level);
+		if (before == null || level <= before || level < config.shareMinLevel())
+		{
+			return;
+		}
+		Map<String, Object> e = newEvent("level", "Reached " + level + " " + skill.getName());
+		e.put("skill", skill.getName());
+		e.put("level", level);
+		shareLater(e);
+	}
+
+	@Subscribe
+	public void onChatMessage(ChatMessage event)
+	{
+		if (event.getType() != ChatMessageType.GAMEMESSAGE && event.getType() != ChatMessageType.SPAM)
+		{
+			return;
+		}
+		String msg = Text.removeTags(event.getMessage());
+
+		Matcher m = COLLECTION_LOG.matcher(msg);
+		if (m.find())
+		{
+			Map<String, Object> e = newEvent("collection", "New collection log slot: " + m.group(1).trim());
+			e.put("item", m.group(1).trim());
+			shareLater(e);
+			return;
+		}
+		m = QUEST_DONE.matcher(msg);
+		if (m.find())
+		{
+			shareLater(newEvent("quest", "Completed " + m.group(1).trim()));
+			return;
+		}
+		m = COMBAT_TASK.matcher(msg);
+		if (m.find())
+		{
+			Map<String, Object> e = newEvent("combat", "Finished the " + m.group(1) + " combat task " + m.group(2).trim());
+			shareLater(e);
+			return;
+		}
+		if (msg.startsWith("You have a funny feeling like you're being followed")
+			|| msg.startsWith("You feel something weird sneaking into your backpack"))
+		{
+			shareLater(newEvent("pet", "Got a new pet!"));
+		}
+		else if (msg.startsWith("You have a funny feeling like you would have been followed"))
+		{
+			shareLater(newEvent("pet", "Got a duplicate pet"));
+		}
+	}
+
+	@Subscribe
+	public void onLootReceived(LootReceived event)
+	{
+		for (ItemStack stack : event.getItems())
+		{
+			long value = (long) itemManager.getItemPrice(stack.getId()) * stack.getQuantity();
+			if (value < config.shareMinValue())
+			{
+				continue;
+			}
+			String name = itemManager.getItemComposition(stack.getId()).getName();
+			String title = (stack.getQuantity() > 1 ? stack.getQuantity() + " x " : "") + name;
+			Map<String, Object> e = newEvent("drop", title + " from " + event.getName());
+			e.put("itemId", stack.getId());
+			e.put("item", name);
+			e.put("value", value);
+			shareLater(e);
+		}
+	}
+
+	private Map<String, Object> newEvent(String type, String title)
+	{
+		Map<String, Object> e = new LinkedHashMap<>();
+		e.put("type", type);
+		e.put("title", title);
+		e.put("rsn", client.getLocalPlayer() != null ? client.getLocalPlayer().getName() : null);
+		e.put("at", Instant.now().toString());
+		return e;
+	}
+
+	private void shareLater(Map<String, Object> event)
+	{
+		saveJson("last-event.json", event);
+		if (!config.shareEvents() || !config.syncEnabled() || firebase == null)
+		{
+			return;
+		}
+		String email = config.firebaseEmail().trim();
+		String password = config.firebasePassword();
+		executor.execute(() -> firebase.addEvent(email, password, event));
+	}
+
+	@Subscribe
+	public void onGameStateChanged(GameStateChanged gameStateChanged)
+	{
+		if (gameStateChanged.getGameState() == GameState.LOGGING_IN || gameStateChanged.getGameState() == GameState.HOPPING)
+		{
+			knownLevels.clear();
+		}
+		if (gameStateChanged.getGameState() == GameState.LOGGED_IN)
+		{
+			chat("Ironman Companion is running. Open your bank to take a snapshot.");
+		}
+	}
+
+	@Subscribe
+	public void onItemContainerChanged(ItemContainerChanged event)
+	{
+		if (event.getContainerId() != BANK_CONTAINER_ID)
+		{
+			return;
+		}
+
+		ItemContainer bank = event.getItemContainer();
+		List<Map<String, Object>> items = new ArrayList<>();
+		int realItems = 0;
+
+		// Bank items are stored tab by tab: tab 1, tab 2 ... tab 9, then untabbed items.
+		// These varbits hold how many slots each tab uses.
+		int[] tabSizes = new int[9];
+		for (int t = 0; t < 9; t++)
+		{
+			tabSizes[t] = client.getVarbitValue(4171 + t);
+		}
+
+		Item[] slots = bank.getItems();
+		int tab = 1;
+		int usedInTab = 0;
+		for (int slot = 0; slot < slots.length; slot++)
+		{
+			// Work out which tab this slot belongs to (0 = untabbed)
+			while (tab <= 9 && usedInTab >= tabSizes[tab - 1])
+			{
+				tab++;
+				usedInTab = 0;
+			}
+			int slotTab = tab <= 9 ? tab : 0;
+			usedInTab++;
+
+			Item item = slots[slot];
+			if (item.getId() <= 0)
+			{
+				continue;
+			}
+
+			ItemComposition comp = itemManager.getItemComposition(item.getId());
+			boolean placeholder = comp.getPlaceholderTemplateId() != -1;
+			boolean filler = "Bank filler".equals(comp.getName());
+
+			Map<String, Object> entry = new LinkedHashMap<>();
+			entry.put("id", item.getId());
+			entry.put("name", comp.getName());
+			entry.put("quantity", placeholder || filler ? 0 : item.getQuantity());
+			entry.put("tab", slotTab);
+			if (placeholder)
+			{
+				entry.put("placeholder", true);
+				// Placeholders have their own ID with no picture; send the real item's too
+				entry.put("realId", comp.getPlaceholderId());
+			}
+			if (filler)
+			{
+				entry.put("filler", true);
+			}
+			items.add(entry);
+
+			if (!placeholder && !filler && item.getQuantity() > 0)
+			{
+				realItems++;
+			}
+		}
+
+		Map<String, Object> snapshot = new LinkedHashMap<>();
+		snapshot.put("player", client.getLocalPlayer() != null ? client.getLocalPlayer().getName() : null);
+		snapshot.put("takenAt", Instant.now().toString());
+		snapshot.put("itemCount", realItems);
+		snapshot.put("items", items);
+		// What you are wearing and carrying counts as owned too
+		snapshot.put("worn", containerItems(94));
+		snapshot.put("inventory", containerItems(93));
+		// Real (unboosted) levels, for the phone's DPS calculator
+		Map<String, Object> stats = new LinkedHashMap<>();
+		for (Skill skill : new Skill[]{Skill.ATTACK, Skill.STRENGTH, Skill.DEFENCE, Skill.RANGED, Skill.MAGIC, Skill.PRAYER, Skill.HITPOINTS, Skill.HERBLORE})
+		{
+			stats.put(skill.getName().toLowerCase(), client.getRealSkillLevel(skill));
+		}
+		snapshot.put("stats", stats);
+		// Every skill's level and experience, for the Home screen
+		Map<String, Object> skills = new LinkedHashMap<>();
+		for (Skill skill : Skill.values())
+		{
+			if (skill == Skill.OVERALL)
+			{
+				continue;
+			}
+			Map<String, Object> sk = new LinkedHashMap<>();
+			sk.put("level", client.getRealSkillLevel(skill));
+			sk.put("xp", client.getSkillExperience(skill));
+			skills.put(skill.getName(), sk);
+		}
+		snapshot.put("skills", skills);
+		snapshot.put("totalLevel", client.getTotalLevel());
+
+		// The bank's potion storage keeps potions as doses, outside the normal
+		// bank items. Read it on the next client tick, the same way RuneLite's
+		// Bank Tags plugin does, then save and upload the snapshot.
+		final int itemTotal = realItems;
+		clientThread.invokeLater(() ->
+		{
+			try
+			{
+				snapshot.put("potionStorage", readPotionStorage());
+			}
+			catch (Exception e)
+			{
+				log.warn("Could not read potion storage", e);
+			}
+			saveSnapshot(snapshot);
+			uploadLater("bank", snapshot);
+			log.info("Bank snapshot: {} different items", itemTotal);
+			chat("Bank snapshot saved: " + itemTotal + " different items.");
+		});
+	}
+
+	/** Potions in the bank's potion storage: item ID, name and doses stored. */
+	private List<Map<String, Object>> readPotionStorage()
+	{
+		List<Map<String, Object>> potions = new ArrayList<>();
+		for (int listEnum : new int[]{4826, 4829})
+		{
+			EnumComposition list = client.getEnum(listEnum);
+			for (int potionEnumId : list.getIntVals())
+			{
+				EnumComposition potionEnum = client.getEnum(potionEnumId);
+				client.runScript(3750, potionEnumId);
+				int doses = client.getIntStack()[0];
+				client.runScript(4818, potionEnumId);
+				int withdrawDoses = client.getIntStack()[0];
+				if (doses <= 0 || withdrawDoses <= 0)
+				{
+					continue;
+				}
+				int itemId = potionEnum.getIntValue(withdrawDoses);
+				Map<String, Object> potion = new LinkedHashMap<>();
+				potion.put("id", itemId);
+				potion.put("name", client.getItemDefinition(itemId).getName());
+				potion.put("doses", doses);
+				potion.put("dosesPerItem", withdrawDoses);
+				potions.add(potion);
+			}
+		}
+		return potions;
+	}
+
+
+	/**
+	 * Every 30 seconds, read farming and bird house timers saved by RuneLite's
+	 * Time Tracking plugin and save them to timers.json.
+	 */
+	@Schedule(period = 30, unit = ChronoUnit.SECONDS)
+	public void updateTimers()
+	{
+		try
+		{
+			// Read what RuneLite's Time Tracking plugin has saved for this account
+			List<Map<String, Object>> timers = new ArrayList<>();
+			for (Map<String, Object> timer : farming.timers())
+			{
+				addTimer(timers, timer);
+			}
+			List<Map<String, Object>> patches = farming.patches();
+
+			Map<String, Object> file = new LinkedHashMap<>();
+			file.put("updatedAt", Instant.now().toString());
+			file.put("timers", timers);
+			file.put("patches", patches);
+			Map<String, Object> misc = miscellania();
+			if (misc != null)
+			{
+				file.put("miscellania", misc);
+			}
+			saveJson("timers.json", file);
+
+			// Only upload when a state or ready time actually changed
+			List<Map<String, Object>> forUpload = new ArrayList<>();
+			for (Map<String, Object> timer : timers)
+			{
+				Map<String, Object> copy = new LinkedHashMap<>(timer);
+				copy.remove("minutesLeft");
+				forUpload.add(copy);
+			}
+			String signature = gson.toJson(forUpload) + gson.toJson(patches) + gson.toJson(misc);
+			if (config.syncEnabled() && !signature.equals(lastUploadedTimers))
+			{
+				lastUploadedTimers = signature;
+				Map<String, Object> doc = new LinkedHashMap<>();
+				doc.put("updatedAt", Instant.now().toString());
+				doc.put("timers", forUpload);
+				doc.put("patches", patches);
+				if (misc != null)
+				{
+					doc.put("miscellania", misc);
+				}
+				uploadLater("timers", doc);
+			}
+		}
+		catch (Exception e)
+		{
+			log.warn("Could not read farming timers", e);
+		}
+	}
+
+	private void addTimer(List<Map<String, Object>> timers, Map<String, Object> timer)
+	{
+		String name = (String) timer.get("name");
+		String stateName = (String) timer.get("state");
+		Object readyAt = timer.get("readyAt");
+		if (readyAt != null)
+		{
+			long minutesLeft = Math.max(0, (Instant.parse((String) readyAt).getEpochSecond() - Instant.now().getEpochSecond()) / 60);
+			timer.put("minutesLeft", minutesLeft);
+		}
+		timers.add(timer);
+
+		// Announce in chat when something finishes growing
+		String previous = lastStates.put(name, stateName);
+		if ("IN_PROGRESS".equals(previous) && "COMPLETED".equals(stateName))
+		{
+			chatLater(name + " are ready!");
+		}
+	}
+
+	private List<Map<String, Object>> containerItems(int containerId)
+	{
+		List<Map<String, Object>> list = new ArrayList<>();
+		ItemContainer container = client.getItemContainer(containerId);
+		if (container == null)
+		{
+			return list;
+		}
+		for (Item item : container.getItems())
+		{
+			if (item.getId() <= 0 || item.getQuantity() <= 0)
+			{
+				continue;
+			}
+			Map<String, Object> entry = new LinkedHashMap<>();
+			entry.put("id", item.getId());
+			entry.put("name", itemManager.getItemComposition(item.getId()).getName());
+			entry.put("quantity", item.getQuantity());
+			list.add(entry);
+		}
+		return list;
+	}
+
+	@Subscribe
+	public void onVarbitChanged(VarbitChanged event)
+	{
+		if (event.getVarbitId() != MISC_APPROVAL && event.getVarbitId() != MISC_COFFERS)
+		{
+			return;
+		}
+		if (client.getVarpValue(THRONE_OF_MISCELLANIA) <= 0)
+		{
+			return; // kingdom not unlocked yet
+		}
+		int approval = client.getVarbitValue(MISC_APPROVAL);
+		int coffer = client.getVarbitValue(MISC_COFFERS);
+		String savedApproval = configManager.getRSProfileConfiguration(GROUP, "miscApproval");
+		String savedCoffer = configManager.getRSProfileConfiguration(GROUP, "miscCoffer");
+		if (String.valueOf(approval).equals(savedApproval) && String.valueOf(coffer).equals(savedCoffer))
+		{
+			return; // same values after logging in: not a real change
+		}
+		configManager.setRSProfileConfiguration(GROUP, "miscApproval", approval);
+		configManager.setRSProfileConfiguration(GROUP, "miscCoffer", coffer);
+		configManager.setRSProfileConfiguration(GROUP, "miscChangedAt", Instant.now().toString());
+		// Checking a quest runs a game script, which can't happen inside this event
+		clientThread.invokeLater(() ->
+		{
+			boolean royalTrouble = Quest.ROYAL_TROUBLE.getState(client) == QuestState.FINISHED;
+			configManager.setRSProfileConfiguration(GROUP, "miscRoyalTrouble", royalTrouble);
+		});
+		lastUploadedTimers = null; // upload the new values on the next check
+	}
+
+	private Map<String, Object> miscellania()
+	{
+		String approval = configManager.getRSProfileConfiguration(GROUP, "miscApproval");
+		String coffer = configManager.getRSProfileConfiguration(GROUP, "miscCoffer");
+		String changedAt = configManager.getRSProfileConfiguration(GROUP, "miscChangedAt");
+		if (approval == null || coffer == null || changedAt == null)
+		{
+			return null;
+		}
+		Map<String, Object> m = new LinkedHashMap<>();
+		m.put("approval", Integer.parseInt(approval));
+		m.put("coffer", Integer.parseInt(coffer));
+		m.put("changedAt", changedAt);
+		m.put("royalTrouble", Boolean.parseBoolean(configManager.getRSProfileConfiguration(GROUP, "miscRoyalTrouble")));
+		return m;
+	}
+
+	@Subscribe
+	public void onConfigChanged(ConfigChanged event)
+	{
+		if (IronmanCompanionConfig.GROUP.equals(event.getGroup()))
+		{
+			// Settings changed: upload timers again on the next check
+			lastUploadedTimers = null;
+		}
+	}
+
+	private void uploadLater(String docName, Map<String, Object> data)
+	{
+		if (!config.syncEnabled() || firebase == null)
+		{
+			return;
+		}
+		String email = config.firebaseEmail().trim();
+		String password = config.firebasePassword();
+		executor.execute(() -> firebase.upload(email, password, docName, data));
+	}
+
+	private void saveSnapshot(Map<String, Object> snapshot)
+	{
+		saveJson("bank.json", snapshot);
+	}
+
+	private void saveJson(String fileName, Object data)
+	{
+		SNAPSHOT_DIR.mkdirs();
+		File file = new File(SNAPSHOT_DIR, fileName);
+		try (Writer writer = new FileWriter(file))
+		{
+			gson.toJson(data, writer);
+		}
+		catch (IOException e)
+		{
+			log.warn("Could not save " + fileName, e);
+		}
+	}
+
+	// Chat messages must be sent on the game's own thread, and only when logged in
+	private void chatLater(String message)
+	{
+		clientThread.invoke(() ->
+		{
+			if (client.getGameState() == GameState.LOGGED_IN)
+			{
+				chat(message);
+			}
+		});
+	}
+
+	private void chat(String message)
+	{
+		client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", message, null);
+	}
+
+	@Provides
+	IronmanCompanionConfig provideConfig(ConfigManager configManager)
+	{
+		return configManager.getConfig(IronmanCompanionConfig.class);
+	}
+}
