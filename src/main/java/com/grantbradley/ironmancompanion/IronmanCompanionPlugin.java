@@ -26,6 +26,7 @@ import net.runelite.api.ItemContainer;
 import net.runelite.api.Skill;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.GameStateChanged;
+import net.runelite.api.events.GameTick;
 import net.runelite.api.events.StatChanged;
 import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.events.VarbitChanged;
@@ -232,9 +233,37 @@ public class IronmanCompanionPlugin extends Plugin
 		{
 			knownLevels.clear();
 		}
-		if (gameStateChanged.getGameState() == GameState.LOGGED_IN)
+		if (gameStateChanged.getGameState() == GameState.LOGIN_SCREEN)
 		{
+			announced = false;
+			lastBankSignature = null;
+		}
+		// LOGGED_IN also fires after every loading screen, so only greet once per login
+		if (gameStateChanged.getGameState() == GameState.LOGGED_IN && !announced)
+		{
+			announced = true;
 			chat("IronOS is running. Open your bank to take a snapshot.");
+		}
+	}
+
+	// The bank fires a change for every deposit and withdrawal. Wait until it
+	// has been quiet for a few game ticks, then take one snapshot.
+	private static final int BANK_QUIET_TICKS = 3;
+	private boolean announced = false;
+	private int bankChangedAtTick = -1;
+	private String lastBankSignature;
+
+	@Subscribe
+	public void onGameTick(GameTick tick)
+	{
+		if (bankChangedAtTick >= 0 && client.getTickCount() - bankChangedAtTick >= BANK_QUIET_TICKS)
+		{
+			bankChangedAtTick = -1;
+			ItemContainer bank = client.getItemContainer(BANK_CONTAINER_ID);
+			if (bank != null)
+			{
+				takeBankSnapshot(bank);
+			}
 		}
 	}
 
@@ -246,7 +275,29 @@ public class IronmanCompanionPlugin extends Plugin
 			return;
 		}
 
-		ItemContainer bank = event.getItemContainer();
+		bankChangedAtTick = client.getTickCount();
+	}
+
+	private void takeBankSnapshot(ItemContainer bank)
+	{
+		// Skip it entirely if nothing in the bank changed since the last snapshot
+		StringBuilder sig = new StringBuilder();
+		for (Item item : bank.getItems())
+		{
+			sig.append(item.getId()).append(':').append(item.getQuantity()).append(',');
+		}
+		for (int t = 0; t < 9; t++)
+		{
+			sig.append(client.getVarbitValue(4171 + t)).append(';');
+		}
+		String signature = sig.toString();
+		if (signature.equals(lastBankSignature))
+		{
+			return;
+		}
+		boolean first = lastBankSignature == null;
+		lastBankSignature = signature;
+
 		List<Map<String, Object>> items = new ArrayList<>();
 		int realItems = 0;
 
@@ -353,7 +404,10 @@ public class IronmanCompanionPlugin extends Plugin
 			saveSnapshot(snapshot);
 			uploadLater("bank", snapshot);
 			log.info("Bank snapshot: {} different items", itemTotal);
-			chat("Bank snapshot saved: " + itemTotal + " different items.");
+			if (first)
+			{
+				chat("Bank snapshot saved: " + itemTotal + " different items.");
+			}
 		});
 	}
 
@@ -392,7 +446,7 @@ public class IronmanCompanionPlugin extends Plugin
 	 * Every 30 seconds, read farming and bird house timers saved by RuneLite's
 	 * Time Tracking plugin and save them to timers.json.
 	 */
-	@Schedule(period = 30, unit = ChronoUnit.SECONDS)
+	@Schedule(period = 30, unit = ChronoUnit.SECONDS, asynchronous = true)
 	public void updateTimers()
 	{
 		try
@@ -563,6 +617,12 @@ public class IronmanCompanionPlugin extends Plugin
 	}
 
 	private void saveJson(String fileName, Object data)
+	{
+		// Writing to disk can stall the game, so do it in the background
+		executor.execute(() -> writeJson(fileName, data));
+	}
+
+	private void writeJson(String fileName, Object data)
 	{
 		SNAPSHOT_DIR.mkdirs();
 		File file = new File(SNAPSHOT_DIR, fileName);
