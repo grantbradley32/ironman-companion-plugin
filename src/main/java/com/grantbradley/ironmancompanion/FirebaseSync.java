@@ -45,9 +45,16 @@ class FirebaseSync
 	private boolean announcedConnected = false;
 	private boolean announcedError = false;
 
+	// Sent with every request so the servers can tell where it came from
+	static final String USER_AGENT = "IronOS RuneLite plugin (https://github.com/grantbradley32/ironman-companion-plugin)";
+
 	FirebaseSync(OkHttpClient http, Gson gson, Consumer<String> chat)
 	{
-		this.http = http;
+		this.http = http.newBuilder()
+			.addInterceptor(chain -> chain.proceed(chain.request().newBuilder()
+				.header("User-Agent", USER_AGENT)
+				.build()))
+			.build();
 		this.gson = gson;
 		this.chat = chat;
 	}

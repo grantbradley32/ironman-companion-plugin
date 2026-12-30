@@ -2,8 +2,6 @@ package com.grantbradley.ironmancompanion;
 
 import com.google.gson.Gson;
 import com.google.inject.Provides;
-import java.io.File;
-import java.io.FileWriter;
 import java.io.IOException;
 import java.io.Writer;
 import java.time.Instant;
@@ -32,7 +30,6 @@ import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.events.VarbitChanged;
 import net.runelite.api.Quest;
 import net.runelite.api.QuestState;
-import net.runelite.client.RuneLite;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
@@ -40,6 +37,7 @@ import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.ItemStack;
 import net.runelite.client.plugins.loottracker.LootReceived;
+import net.runelite.client.util.Filepath;
 import net.runelite.client.util.Text;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -52,6 +50,9 @@ import okhttp3.OkHttpClient;
 @Slf4j
 @PluginDescriptor(
 	name = "IronOS",
+	internalName = "ironos",
+	// Move files saved by earlier versions into the plugin's own data folder
+	legacyDataDirectory = "ironman-companion",
 	description = "Syncs your bank, farm runs and Miscellania to the IronOS phone app, and shares level-ups and drops with friends",
 	tags = {"ironman", "bank", "farming", "timers", "herblore", "friends", "phone"}
 )
@@ -60,8 +61,9 @@ public class IronmanCompanionPlugin extends Plugin
 	// The game's id for the bank's item container
 	private static final int BANK_CONTAINER_ID = 95;
 
-	// Snapshots are saved here: ~/.runelite/ironman-companion/bank.json
-	private static final File SNAPSHOT_DIR = new File(RuneLite.RUNELITE_DIR, "ironman-companion");
+	// Snapshots are saved in RuneLite's data folder for this plugin:
+	// ~/.runelite/plugin-data/ironos/ (bank.json, timers.json)
+	private Filepath dataDir;
 
 	@Inject
 	private Client client;
@@ -107,6 +109,14 @@ public class IronmanCompanionPlugin extends Plugin
 	{
 		log.info("IronOS started");
 		gson = injectedGson.newBuilder().setPrettyPrinting().create();
+		try
+		{
+			dataDir = getPluginDirectory();
+		}
+		catch (IOException e)
+		{
+			log.warn("Could not open the plugin data folder; snapshots won't be saved locally", e);
+		}
 		farming = new FarmingReader(configManager, client);
 		firebase = new FirebaseSync(httpClient, gson, this::chatLater);
 		lastUploadedTimers = null;
@@ -624,9 +634,11 @@ public class IronmanCompanionPlugin extends Plugin
 
 	private void writeJson(String fileName, Object data)
 	{
-		SNAPSHOT_DIR.mkdirs();
-		File file = new File(SNAPSHOT_DIR, fileName);
-		try (Writer writer = new FileWriter(file))
+		if (dataDir == null)
+		{
+			return;
+		}
+		try (Writer writer = dataDir.joinSegment(fileName).openWriter())
 		{
 			gson.toJson(data, writer);
 		}

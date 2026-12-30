@@ -32,6 +32,11 @@ added in the app (and sends them a phone notification):
 
 ## Privacy
 
+**Network notice:** this plugin submits your IP address to 3rd-party servers
+(Google Firebase, and Expo's push notification service when you share events)
+that are not controlled or verified by the RuneLite developers. It only does so
+after you turn on **Sync to phone** and enter your app login.
+
 Data is sent to the app's Firebase project and stored under your account.
 Only you can read your bank and timers. Shared events can be read only by
 people on your friends list in the app. Your password is stored only in your
