@@ -31,7 +31,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import net.runelite.api.Client;
+import net.runelite.api.Player;
 import net.runelite.api.WorldType;
+import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.plugins.timetracking.SummaryState;
 import net.runelite.client.plugins.timetracking.Tab;
@@ -55,6 +57,39 @@ public class FarmingReader
 	{
 		this.configManager = configManager;
 		this.client = client;
+	}
+
+	/**
+	 * Herb patches in the area you're standing in, read live from the game:
+	 * region name to "WEEDS", "GROWING", "HARVESTABLE", "DISEASED", "DEAD" or "EMPTY".
+	 * Call on the client thread.
+	 */
+	public Map<String, String> herbStatesHere()
+	{
+		Map<String, String> states = new LinkedHashMap<>();
+		Player player = client.getLocalPlayer();
+		if (player == null)
+		{
+			return states;
+		}
+		WorldPoint here = WorldPoint.fromLocalInstance(client, player.getLocalLocation());
+		for (FarmingRegion region : world.getRegionsForLocation(here))
+		{
+			for (FarmingPatch patch : region.getPatches())
+			{
+				if (patch.getImplementation() != PatchImplementation.HERB)
+				{
+					continue;
+				}
+				PatchState state = patch.getImplementation().forVarbitValue(client.getVarbitValue(patch.getVarbit()));
+				if (state == null)
+				{
+					continue;
+				}
+				states.put(region.getName(), state.getProduce() == Produce.WEEDS ? "WEEDS" : state.getCropState().name());
+			}
+		}
+		return states;
 	}
 
 	/** One entry per farming tab plus bird houses: name, state, readyAt. */

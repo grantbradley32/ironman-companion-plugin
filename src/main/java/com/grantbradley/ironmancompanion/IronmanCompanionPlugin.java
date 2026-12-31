@@ -45,6 +45,18 @@ import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.task.Schedule;
 import com.grantbradley.ironmancompanion.farming.FarmingReader;
+import com.grantbradley.ironmancompanion.farmrun.FarmRun;
+import com.grantbradley.ironmancompanion.farmrun.FarmRunItemOverlay;
+import com.grantbradley.ironmancompanion.farmrun.FarmRunOverlay;
+import com.grantbradley.ironmancompanion.farmrun.FarmRunPanel;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import javax.swing.SwingUtilities;
+import net.runelite.client.ui.ClientToolbar;
+import net.runelite.client.ui.NavigationButton;
+import net.runelite.client.ui.overlay.OverlayManager;
 import okhttp3.OkHttpClient;
 
 @Slf4j
@@ -67,6 +79,22 @@ public class IronmanCompanionPlugin extends Plugin
 
 	@Inject
 	private Client client;
+
+	@Inject
+	private OverlayManager overlayManager;
+
+	@Inject
+	private ClientToolbar clientToolbar;
+
+	@Inject
+	private FarmRunOverlay farmRunOverlay;
+
+	@Inject
+	private FarmRunItemOverlay farmRunItemOverlay;
+
+	private FarmRun farmRun;
+	private FarmRunPanel farmRunPanel;
+	private NavigationButton farmRunButton;
 
 	@Inject
 	private ItemManager itemManager;
@@ -120,12 +148,127 @@ public class IronmanCompanionPlugin extends Plugin
 		farming = new FarmingReader(configManager, client);
 		firebase = new FirebaseSync(httpClient, gson, this::chatLater);
 		lastUploadedTimers = null;
+
+		// Farm run helper: side panel, on-screen guide and bank highlights
+		farmRun = new FarmRun(config);
+		farmRun.plan();
+		farmRunOverlay.setRun(farmRun);
+		farmRunItemOverlay.setRun(farmRun);
+		overlayManager.add(farmRunOverlay);
+		overlayManager.add(farmRunItemOverlay);
+		farmRunPanel = new FarmRunPanel(
+			() -> clientThread.invoke(this::toggleFarmRun),
+			() -> clientThread.invoke(() ->
+			{
+				farmRun.skip();
+				refreshFarmRun();
+			}));
+		farmRunButton = NavigationButton.builder()
+			.tooltip("IronOS farm run")
+			.icon(farmRunIcon())
+			.priority(7)
+			.panel(farmRunPanel)
+			.build();
+		clientToolbar.addNavigation(farmRunButton);
+		clientThread.invokeLater(this::refreshFarmRun);
 	}
 
 	@Override
 	protected void shutDown() throws Exception
 	{
 		log.info("IronOS stopped");
+		overlayManager.remove(farmRunOverlay);
+		overlayManager.remove(farmRunItemOverlay);
+		clientToolbar.removeNavigation(farmRunButton);
+	}
+
+	// ---------- Farm run helper ----------
+
+	private void toggleFarmRun()
+	{
+		if (farmRun.isActive())
+		{
+			farmRun.stop();
+		}
+		else
+		{
+			farmRun.start();
+			if (farmRun.isActive())
+			{
+				chat("Herb run started: " + farmRun.steps().size() + " patches. Items to take are outlined in your bank.");
+			}
+		}
+		refreshFarmRun();
+	}
+
+	/** Recount items and send the panel a fresh view. Call on the client thread. */
+	private void refreshFarmRun()
+	{
+		if (farmRun == null)
+		{
+			return;
+		}
+		if (!farmRun.isActive())
+		{
+			farmRun.plan();
+		}
+		ItemContainer inv = client.getItemContainer(93);
+		ItemContainer worn = client.getItemContainer(94);
+		ItemContainer bank = client.getItemContainer(BANK_CONTAINER_ID);
+		List<Item> carried = new ArrayList<>();
+		if (inv != null)
+		{
+			carried.addAll(java.util.Arrays.asList(inv.getItems()));
+		}
+		if (worn != null)
+		{
+			carried.addAll(java.util.Arrays.asList(worn.getItems()));
+		}
+		farmRun.count(carried.toArray(new Item[0]), bank == null ? null : bank.getItems(),
+			id -> itemManager.getItemComposition(itemManager.canonicalize(id)).getName());
+
+		List<String[]> needs = new ArrayList<>();
+		for (FarmRun.Need n : farmRun.needs())
+		{
+			String key = n.satisfied() ? "ok" : n.req.optional ? "optional" : n.available() ? "take" : "missing";
+			String have = n.satisfied() ? "✓ " + n.req.quantity
+				: n.carried + "/" + n.req.quantity + (n.inBank > 0 ? " (" + n.inBank + " in bank)" : "");
+			needs.add(new String[]{(n.req.quantity > 1 ? n.req.quantity + " x " : "") + n.req.label, have, key});
+		}
+
+		Map<String, Map<String, Object>> herbPatches = new HashMap<>();
+		for (Map<String, Object> p : farming.patches())
+		{
+			if ("Herb Patches".equals(p.get("tab")))
+			{
+				herbPatches.put((String) p.get("location"), p);
+			}
+		}
+		long now = Instant.now().getEpochSecond();
+		FarmRun.Step current = farmRun.isActive() ? farmRun.current() : null;
+		List<String[]> steps = new ArrayList<>();
+		for (FarmRun.Step s : farmRun.steps())
+		{
+			String key = s.done ? "done" : s == current ? "current" : "todo";
+			steps.add(new String[]{s.patch.label, s.travel.label(),
+				FarmRunPanel.statusText(herbPatches.get(s.patch.regionName), now), key});
+		}
+		FarmRunPanel.View view = new FarmRunPanel.View(farmRun.isActive(), farmRun.doneCount(), needs, steps);
+		SwingUtilities.invokeLater(() -> farmRunPanel.show(view));
+	}
+
+	// A small green herb leaf for the sidebar button
+	private static BufferedImage farmRunIcon()
+	{
+		BufferedImage img = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = img.createGraphics();
+		g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+		g.setColor(new Color(76, 175, 80));
+		g.fillOval(3, 1, 10, 13);
+		g.setColor(new Color(27, 94, 32));
+		g.drawLine(8, 3, 8, 15);
+		g.dispose();
+		return img;
 	}
 
 	// ---------- Sharing with friends ----------
@@ -266,6 +409,22 @@ public class IronmanCompanionPlugin extends Plugin
 	@Subscribe
 	public void onGameTick(GameTick tick)
 	{
+		if (farmRun != null && farmRun.isActive())
+		{
+			FarmRun.Step before = farmRun.current();
+			if (farmRun.update(farming.herbStatesHere()))
+			{
+				FarmRun.Step next = farmRun.current();
+				chat(next == null ? "Herb run complete!" : before.patch.label + " planted. Next: " + next.patch.label + " (" + next.travel.label() + ").");
+				refreshFarmRun();
+			}
+		}
+		// Patch timers in the panel: refresh about once a minute
+		if (farmRunPanel != null && client.getTickCount() % 100 == 0)
+		{
+			refreshFarmRun();
+		}
+
 		if (bankChangedAtTick >= 0 && client.getTickCount() - bankChangedAtTick >= BANK_QUIET_TICKS)
 		{
 			bankChangedAtTick = -1;
@@ -280,6 +439,11 @@ public class IronmanCompanionPlugin extends Plugin
 	@Subscribe
 	public void onItemContainerChanged(ItemContainerChanged event)
 	{
+		int id = event.getContainerId();
+		if (farmRun != null && (id == 93 || id == 94 || id == BANK_CONTAINER_ID))
+		{
+			refreshFarmRun();
+		}
 		if (event.getContainerId() != BANK_CONTAINER_ID)
 		{
 			return;
@@ -607,6 +771,7 @@ public class IronmanCompanionPlugin extends Plugin
 		{
 			// Settings changed: upload timers again on the next check
 			lastUploadedTimers = null;
+			clientThread.invokeLater(this::refreshFarmRun);
 		}
 	}
 
