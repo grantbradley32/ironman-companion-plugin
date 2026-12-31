@@ -86,7 +86,11 @@ public class FarmingReader
 				{
 					continue;
 				}
-				states.put(region.getName(), state.getProduce() == Produce.WEEDS ? "WEEDS" : state.getCropState().name());
+				// A fully raked patch is still "weeds" at stage 0; report it as empty
+				String name = state.getProduce() == Produce.WEEDS
+					? (state.getStage() == 0 ? "EMPTY" : "WEEDS")
+					: state.getCropState().name();
+				states.put(region.getName(), name);
 			}
 		}
 		return states;

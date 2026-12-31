@@ -46,7 +46,13 @@ import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.task.Schedule;
 import com.grantbradley.ironmancompanion.farming.FarmingReader;
 import com.grantbradley.ironmancompanion.farmrun.FarmRun;
+import com.grantbradley.ironmancompanion.farmrun.FarmRunGuide;
 import com.grantbradley.ironmancompanion.farmrun.FarmRunItemOverlay;
+import com.grantbradley.ironmancompanion.farmrun.FarmRunSceneOverlay;
+import net.runelite.api.GameObject;
+import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.events.GameObjectDespawned;
+import net.runelite.api.events.GameObjectSpawned;
 import com.grantbradley.ironmancompanion.farmrun.FarmRunOverlay;
 import com.grantbradley.ironmancompanion.farmrun.FarmRunPanel;
 import java.awt.Color;
@@ -92,7 +98,13 @@ public class IronmanCompanionPlugin extends Plugin
 	@Inject
 	private FarmRunItemOverlay farmRunItemOverlay;
 
+	@Inject
+	private FarmRunSceneOverlay farmRunSceneOverlay;
+
 	private FarmRun farmRun;
+	private FarmRunGuide farmRunGuide;
+	// Where we pointed the yellow hint arrow, so we only clear our own
+	private WorldPoint hintArrowAt;
 	private FarmRunPanel farmRunPanel;
 	private NavigationButton farmRunButton;
 
@@ -152,10 +164,15 @@ public class IronmanCompanionPlugin extends Plugin
 		// Farm run helper: side panel, on-screen guide and bank highlights
 		farmRun = new FarmRun(config);
 		farmRun.plan();
+		farmRunGuide = new FarmRunGuide(client, config);
 		farmRunOverlay.setRun(farmRun);
+		farmRunOverlay.setGuide(farmRunGuide);
 		farmRunItemOverlay.setRun(farmRun);
+		farmRunItemOverlay.setGuide(farmRunGuide);
+		farmRunSceneOverlay.setGuide(farmRunGuide);
 		overlayManager.add(farmRunOverlay);
 		overlayManager.add(farmRunItemOverlay);
+		overlayManager.add(farmRunSceneOverlay);
 		farmRunPanel = new FarmRunPanel(itemManager,
 			() -> clientThread.invoke(this::toggleFarmRun),
 			() -> clientThread.invoke(() ->
@@ -179,7 +196,9 @@ public class IronmanCompanionPlugin extends Plugin
 		log.info("IronOS stopped");
 		overlayManager.remove(farmRunOverlay);
 		overlayManager.remove(farmRunItemOverlay);
+		overlayManager.remove(farmRunSceneOverlay);
 		clientToolbar.removeNavigation(farmRunButton);
+		clientThread.invoke(this::clearHintArrow);
 	}
 
 	// ---------- Farm run helper ----------
@@ -189,6 +208,8 @@ public class IronmanCompanionPlugin extends Plugin
 		if (farmRun.isActive())
 		{
 			farmRun.stop();
+			farmRunGuide.update(farmRun, java.util.Collections.emptyMap());
+			clearHintArrow();
 		}
 		else
 		{
@@ -274,6 +295,49 @@ public class IronmanCompanionPlugin extends Plugin
 		}
 		FarmRunPanel.View view = new FarmRunPanel.View(farmRun.isActive(), farmRun.doneCount(), needs, steps);
 		SwingUtilities.invokeLater(() -> farmRunPanel.show(view));
+	}
+
+	// Yellow arrow over the patch to use, like Quest Helper
+	private void pointHintArrow(GameObject patch)
+	{
+		if (patch == null)
+		{
+			clearHintArrow();
+			return;
+		}
+		WorldPoint at = patch.getWorldLocation();
+		if (!at.equals(hintArrowAt))
+		{
+			client.setHintArrow(at);
+			hintArrowAt = at;
+		}
+	}
+
+	private void clearHintArrow()
+	{
+		if (hintArrowAt != null)
+		{
+			client.clearHintArrow();
+			hintArrowAt = null;
+		}
+	}
+
+	@Subscribe
+	public void onGameObjectSpawned(GameObjectSpawned event)
+	{
+		if (farmRunGuide != null)
+		{
+			farmRunGuide.objectSpawned(event.getGameObject());
+		}
+	}
+
+	@Subscribe
+	public void onGameObjectDespawned(GameObjectDespawned event)
+	{
+		if (farmRunGuide != null)
+		{
+			farmRunGuide.objectDespawned(event.getGameObject());
+		}
 	}
 
 	// A small green herb leaf for the sidebar button
@@ -405,6 +469,12 @@ public class IronmanCompanionPlugin extends Plugin
 		{
 			knownLevels.clear();
 		}
+		if (gameStateChanged.getGameState() == GameState.LOADING && farmRunGuide != null)
+		{
+			// The area is reloading; patch objects will spawn again
+			farmRunGuide.sceneCleared();
+			hintArrowAt = null;
+		}
 		if (gameStateChanged.getGameState() == GameState.LOGIN_SCREEN)
 		{
 			announced = false;
@@ -430,13 +500,20 @@ public class IronmanCompanionPlugin extends Plugin
 	{
 		if (farmRun != null && farmRun.isActive())
 		{
+			Map<String, String> herbsHere = farming.herbStatesHere();
 			FarmRun.Step before = farmRun.current();
-			if (farmRun.update(farming.herbStatesHere()))
+			if (farmRun.update(herbsHere))
 			{
 				FarmRun.Step next = farmRun.current();
-				chat(next == null ? "Herb run complete!" : before.patch.label + " planted. Next: " + next.patch.label + " (" + next.travel.label() + ").");
+				chat(next == null ? "Herb run complete!" : before.patch.label + " planted. Next: " + next.patch.label + ": " + next.travel.how() + ".");
 				refreshFarmRun();
 			}
+			farmRunGuide.update(farmRun, herbsHere);
+			pointHintArrow(farmRunGuide.targetPatch());
+		}
+		else if (hintArrowAt != null)
+		{
+			clearHintArrow();
 		}
 		// Patch timers in the panel: refresh about once a minute
 		if (farmRunPanel != null && client.getTickCount() % 100 == 0)

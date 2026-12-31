@@ -21,6 +21,7 @@ public class FarmRunOverlay extends OverlayPanel
 
 	private final Client client;
 	private FarmRun run;
+	private FarmRunGuide guide;
 
 	@Inject
 	FarmRunOverlay(Client client)
@@ -32,6 +33,11 @@ public class FarmRunOverlay extends OverlayPanel
 	public void setRun(FarmRun run)
 	{
 		this.run = run;
+	}
+
+	public void setGuide(FarmRunGuide guide)
+	{
+		this.guide = guide;
 	}
 
 	@Override
@@ -50,8 +56,9 @@ public class FarmRunOverlay extends OverlayPanel
 			.text("Herb run " + (run.doneCount() + 1) + " of " + run.steps().size())
 			.color(ORANGE)
 			.build());
-		panelComponent.getChildren().add(LineComponent.builder().left("Next:").right(step.patch.label).build());
-		panelComponent.getChildren().add(LineComponent.builder().left(step.travel.label()).leftColor(Color.WHITE).build());
+		panelComponent.getChildren().add(LineComponent.builder().left("Patch:").right(step.patch.label).build());
+		String doNow = guide != null && guide.instruction() != null ? guide.instruction() : step.travel.how();
+		panelComponent.getChildren().add(LineComponent.builder().left(doNow).leftColor(Color.YELLOW).build());
 
 		// While the bank is open, list what's still missing from your inventory
 		boolean bankOpen = client.getWidget(BANK_GROUP, 0) != null && !client.getWidget(BANK_GROUP, 0).isHidden();
