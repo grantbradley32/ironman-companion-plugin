@@ -26,6 +26,11 @@ public final class ItemReq
 	static
 	{
 		ICONS.put("seed dibber", 5343);
+		ICONS.put("farmer's strawhat", 13646);
+		ICONS.put("farmer's jacket", 13642);
+		ICONS.put("farmer's shirt", 13643);
+		ICONS.put("farmer's boro trousers", 13640);
+		ICONS.put("farmer's boots", 13644);
 		ICONS.put("spade", 952);
 		ICONS.put("rake", 5341);
 		ICONS.put("magic secateurs", 7409);

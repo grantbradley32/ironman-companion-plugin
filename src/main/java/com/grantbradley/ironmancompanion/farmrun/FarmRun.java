@@ -135,7 +135,17 @@ public class FarmRun
 		{
 			reqs.add(ItemReq.of("Rake", 1, "Rake"));
 		}
-		reqs.add(ItemReq.optional("Magic secateurs", 1, "Magic secateurs"));
+		if (config.herbBringSecateurs())
+		{
+			reqs.add(ItemReq.of("Magic secateurs", 1, "Magic secateurs"));
+		}
+		if (config.herbFarmerOutfit())
+		{
+			reqs.add(ItemReq.of("Farmer's strawhat", 1, "Farmer's strawhat"));
+			reqs.add(ItemReq.of("Farmer's jacket or shirt", 1, "Farmer's jacket", "Farmer's shirt"));
+			reqs.add(ItemReq.of("Farmer's boro trousers", 1, "Farmer's boro trousers"));
+			reqs.add(ItemReq.of("Farmer's boots", 1, "Farmer's boots"));
+		}
 		for (Step s : route)
 		{
 			reqs.addAll(s.travel.items());

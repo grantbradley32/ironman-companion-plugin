@@ -99,6 +99,18 @@ public interface IronmanCompanionConfig extends Config
 		return Compost.ULTRACOMPOST;
 	}
 
+	@ConfigItem(position = 24, keyName = "herbBringSecateurs", name = "Magic secateurs", description = "Bring magic secateurs for 10% more herbs", section = herbRunSection)
+	default boolean herbBringSecateurs()
+	{
+		return true;
+	}
+
+	@ConfigItem(position = 25, keyName = "herbFarmerOutfit", name = "Farmer's outfit", description = "Wear the farmer's outfit (strawhat, jacket or shirt, trousers, boots) for bonus Farming XP", section = herbRunSection)
+	default boolean herbFarmerOutfit()
+	{
+		return false;
+	}
+
 	@ConfigItem(position = 23, keyName = "herbBringRake", name = "Bring a rake", description = "Bring a rake for weeds (not needed if your patches stay clear)", section = herbRunSection)
 	default boolean herbBringRake()
 	{
