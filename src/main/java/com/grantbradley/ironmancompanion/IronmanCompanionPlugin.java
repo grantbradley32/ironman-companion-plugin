@@ -253,7 +253,7 @@ public class IronmanCompanionPlugin extends Plugin
 				color = new Color(255, 90, 90);
 			}
 			String label = (n.req.quantity > 1 ? n.req.quantity + " x " : "") + n.req.label;
-			needs.add(new FarmRunPanel.NeedRow(label, status, color, n.iconId));
+			needs.add(new FarmRunPanel.NeedRow(label, status, color, n.iconId > 0 ? n.iconId : n.req.defaultIcon()));
 		}
 
 		Map<String, Map<String, Object>> herbPatches = new HashMap<>();
