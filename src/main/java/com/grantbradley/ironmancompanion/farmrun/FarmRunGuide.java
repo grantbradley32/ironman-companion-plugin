@@ -1,6 +1,8 @@
 package com.grantbradley.ironmancompanion.farmrun;
 
 import com.grantbradley.ironmancompanion.IronmanCompanionConfig;
+import com.grantbradley.ironmancompanion.farming.FarmingReader;
+import java.util.EnumMap;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -12,6 +14,9 @@ import net.runelite.api.Client;
 import net.runelite.api.GameObject;
 import net.runelite.api.ObjectComposition;
 import net.runelite.api.Player;
+import net.runelite.api.WidgetNode;
+import net.runelite.api.widgets.Widget;
+import net.runelite.client.util.Text;
 
 /**
  * Works out what to do right now, the way Quest Helper does: which item to
@@ -24,71 +29,121 @@ public class FarmRunGuide
 	/** What the current stop needs from you. */
 	public enum Phase
 	{
-		NONE, TRAVEL, RAKE, CLEAR, CURE, HARVEST, PLANT, COMPOST
+		NONE, TRAVEL, NEXUS_HOUSE, NEXUS_PORTAL, NEXUS_MENU, RAKE, CLEAR, CURE, HARVEST, PLANT, COMPOST
 	}
 
-	// Herb patch objects (base ids); patches not listed are recognised by name
+	// Herb patch objects (base ids). Others are recognised by their farming
+	// game variable, the same way RuneLite's farming code tells patches apart.
 	private static final Set<Integer> HERB_PATCH_IDS = new HashSet<>(Arrays.asList(8150, 8151, 8152, 8153, 9372, 18816, 27115));
+
+	// Where each patch's Portal Nexus teleport goes, as the nexus menu names it
+	private static final Map<HerbPatch, String> NEXUS_DESTINATION = new EnumMap<>(HerbPatch.class);
+
+	static
+	{
+		NEXUS_DESTINATION.put(HerbPatch.ARDOUGNE, "Fishing Guild");
+		NEXUS_DESTINATION.put(HerbPatch.CATHERBY, "Catherby");
+		NEXUS_DESTINATION.put(HerbPatch.FALADOR, "Falador");
+		NEXUS_DESTINATION.put(HerbPatch.MORYTANIA, "Kharyrll");
+		NEXUS_DESTINATION.put(HerbPatch.ORTUS, "Civitas illa Fortis");
+		NEXUS_DESTINATION.put(HerbPatch.TROLL_STRONGHOLD, "Troll Stronghold");
+		NEXUS_DESTINATION.put(HerbPatch.WEISS, "Weiss");
+		NEXUS_DESTINATION.put(HerbPatch.HARMONY, "Harmony Island");
+	}
 
 	private final Client client;
 	private final IronmanCompanionConfig config;
+	private final FarmingReader farming;
+	private final Set<Integer> herbVarbits;
 	private final Set<GameObject> patchesInScene = new HashSet<>();
+	private final Set<GameObject> nexusInScene = new HashSet<>();
+	private Widget nexusEntry;
 
 	private Phase phase = Phase.NONE;
 	private String instruction;
 	private List<ItemReq> clickItems = Collections.emptyList();
 
-	public FarmRunGuide(Client client, IronmanCompanionConfig config)
+	public FarmRunGuide(Client client, IronmanCompanionConfig config, FarmingReader farming)
 	{
 		this.client = client;
 		this.config = config;
+		this.farming = farming;
+		this.herbVarbits = farming.allHerbVarbits();
 	}
 
 	// ---- herb patch objects in the loaded area ----
 
 	public void objectSpawned(GameObject object)
 	{
-		if (isHerbPatch(object))
+		ObjectComposition def = client.getObjectDefinition(object.getId());
+		if (HERB_PATCH_IDS.contains(object.getId())
+			|| (def != null && def.getImpostorIds() != null && herbVarbits.contains(def.getVarbitId())))
 		{
 			patchesInScene.add(object);
+		}
+		else if (def != null && def.getName() != null && def.getName().toLowerCase().contains("portal nexus"))
+		{
+			nexusInScene.add(object);
 		}
 	}
 
 	public void objectDespawned(GameObject object)
 	{
 		patchesInScene.remove(object);
+		nexusInScene.remove(object);
 	}
 
 	public void sceneCleared()
 	{
 		patchesInScene.clear();
+		nexusInScene.clear();
+		nexusEntry = null;
 	}
 
-	private boolean isHerbPatch(GameObject object)
+	/** The object to walk to right now: the herb patch, or your Portal Nexus. */
+	public GameObject target()
 	{
-		if (HERB_PATCH_IDS.contains(object.getId()))
+		if (phase == Phase.NEXUS_PORTAL)
 		{
-			return true;
+			return nearest(nexusInScene, null);
 		}
-		ObjectComposition def = client.getObjectDefinition(object.getId());
-		return def != null && def.getImpostorIds() != null && "Herb patch".equalsIgnoreCase(def.getName());
-	}
-
-	/** The herb patch to walk to, if you're at the current stop. */
-	public GameObject targetPatch()
-	{
-		if (phase == Phase.NONE || phase == Phase.TRAVEL)
+		if (phase == Phase.NONE || phase == Phase.TRAVEL || phase == Phase.NEXUS_HOUSE || phase == Phase.NEXUS_MENU)
 		{
 			return null;
 		}
+		return nearest(patchesInScene, farming.herbVarbitsHere());
+	}
+
+	/** What to call the target object on screen. */
+	public String targetName()
+	{
+		return phase == Phase.NEXUS_PORTAL ? "Portal Nexus" : "Herb patch";
+	}
+
+	/** The destination to click in the Portal Nexus menu, when it's open. */
+	public Widget nexusEntry()
+	{
+		return phase == Phase.NEXUS_MENU ? nexusEntry : null;
+	}
+
+	private GameObject nearest(Set<GameObject> objects, Set<Integer> onlyVarbits)
+	{
 		Player me = client.getLocalPlayer();
 		GameObject best = null;
 		int bestDist = Integer.MAX_VALUE;
-		for (GameObject o : patchesInScene)
+		for (GameObject o : objects)
 		{
 			if (o.getPlane() != client.getPlane())
 			{
 				continue;
+			}
+			if (onlyVarbits != null && !HERB_PATCH_IDS.contains(o.getId()))
+			{
+				ObjectComposition def = client.getObjectDefinition(o.getId());
+				if (def == null || !onlyVarbits.contains(def.getVarbitId()))
+				{
+					continue;
+				}
 			}
 			int d = me == null ? 0 : o.getWorldLocation().distanceTo(me.getWorldLocation());
 			if (d < bestDist)
@@ -135,6 +190,25 @@ public class FarmRunGuide
 			return;
 		}
 		String state = herbStatesHere.get(step.patch.regionName);
+		String nexusTo = NEXUS_DESTINATION.get(step.patch);
+		if (state == null && nexusTo != null && step.travel.label().startsWith("Portal Nexus"))
+		{
+			// Portal Nexus: house teleport, then the nexus, then the destination
+			nexusEntry = findNexusEntry(nexusTo);
+			if (nexusEntry != null)
+			{
+				set(Phase.NEXUS_MENU, "Click " + nexusTo + " in the Portal Nexus");
+			}
+			else if (!nexusInScene.isEmpty())
+			{
+				set(Phase.NEXUS_PORTAL, "Use the Portal Nexus > " + nexusTo);
+			}
+			else
+			{
+				set(Phase.NEXUS_HOUSE, "Teleport to your house", Travel.HOUSE);
+			}
+			return;
+		}
 		if (state == null)
 		{
 			List<ItemReq> items = new ArrayList<>();
@@ -196,6 +270,64 @@ public class FarmRunGuide
 	private String compostName()
 	{
 		return config.herbCompost() == Compost.BOTTOMLESS ? "bottomless compost bucket" : config.herbCompost().toString().toLowerCase();
+	}
+
+	// Look through the open interfaces for the nexus menu line naming this destination
+	private Widget findNexusEntry(String destination)
+	{
+		if (nexusInScene.isEmpty())
+		{
+			return null;
+		}
+		String want = destination.toLowerCase();
+		for (WidgetNode node : client.getComponentTable())
+		{
+			if (node.getId() == 162)
+			{
+				continue; // the chatbox, where a message could mention the place
+			}
+			Widget root = client.getWidget(node.getId(), 0);
+			Widget found = search(root, want, 0);
+			if (found != null)
+			{
+				return found;
+			}
+		}
+		return null;
+	}
+
+	private static Widget search(Widget w, String want, int depth)
+	{
+		if (w == null || w.isHidden() || depth > 12)
+		{
+			return null;
+		}
+		String text = w.getText();
+		if (text != null && !text.isEmpty())
+		{
+			String t = Text.removeTags(text).toLowerCase();
+			// Menu lines are short, e.g. "3 : Falador"; skip longer descriptions
+			if (t.length() <= 40 && t.contains(want))
+			{
+				return w;
+			}
+		}
+		for (Widget[] kids : new Widget[][]{w.getDynamicChildren(), w.getStaticChildren(), w.getNestedChildren()})
+		{
+			if (kids == null)
+			{
+				continue;
+			}
+			for (Widget k : kids)
+			{
+				Widget found = search(k, want, depth + 1);
+				if (found != null)
+				{
+					return found;
+				}
+			}
+		}
+		return null;
 	}
 
 	private void set(Phase phase, String instruction, ItemReq... items)

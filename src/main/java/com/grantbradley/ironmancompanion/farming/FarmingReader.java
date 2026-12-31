@@ -59,6 +59,46 @@ public class FarmingReader
 		this.client = client;
 	}
 
+	/** The game variables of every herb patch, used to recognise patch objects. */
+	public java.util.Set<Integer> allHerbVarbits()
+	{
+		java.util.Set<Integer> ids = new java.util.HashSet<>();
+		for (Set<FarmingPatch> tab : world.getTabs().values())
+		{
+			for (FarmingPatch patch : tab)
+			{
+				if (patch.getImplementation() == PatchImplementation.HERB)
+				{
+					ids.add(patch.getVarbit());
+				}
+			}
+		}
+		return ids;
+	}
+
+	/** The game variables of the herb patches in the area you're standing in. */
+	public java.util.Set<Integer> herbVarbitsHere()
+	{
+		java.util.Set<Integer> ids = new java.util.HashSet<>();
+		Player player = client.getLocalPlayer();
+		if (player == null)
+		{
+			return ids;
+		}
+		WorldPoint here = WorldPoint.fromLocalInstance(client, player.getLocalLocation());
+		for (FarmingRegion region : world.getRegionsForLocation(here))
+		{
+			for (FarmingPatch patch : region.getPatches())
+			{
+				if (patch.getImplementation() == PatchImplementation.HERB)
+				{
+					ids.add(patch.getVarbit());
+				}
+			}
+		}
+		return ids;
+	}
+
 	/**
 	 * Herb patches in the area you're standing in, read live from the game:
 	 * region name to "WEEDS", "GROWING", "HARVESTABLE", "DISEASED", "DEAD" or "EMPTY".

@@ -49,6 +49,7 @@ import com.grantbradley.ironmancompanion.farmrun.FarmRun;
 import com.grantbradley.ironmancompanion.farmrun.FarmRunGuide;
 import com.grantbradley.ironmancompanion.farmrun.FarmRunItemOverlay;
 import com.grantbradley.ironmancompanion.farmrun.FarmRunSceneOverlay;
+import com.grantbradley.ironmancompanion.farmrun.FarmRunWidgetOverlay;
 import net.runelite.api.GameObject;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.GameObjectDespawned;
@@ -100,6 +101,9 @@ public class IronmanCompanionPlugin extends Plugin
 
 	@Inject
 	private FarmRunSceneOverlay farmRunSceneOverlay;
+
+	@Inject
+	private FarmRunWidgetOverlay farmRunWidgetOverlay;
 
 	private FarmRun farmRun;
 	private FarmRunGuide farmRunGuide;
@@ -166,22 +170,25 @@ public class IronmanCompanionPlugin extends Plugin
 		// Farm run helper: side panel, on-screen guide and bank highlights
 		farmRun = new FarmRun(config);
 		farmRun.plan();
-		farmRunGuide = new FarmRunGuide(client, config);
+		farmRunGuide = new FarmRunGuide(client, config, farming);
 		farmRunOverlay.setRun(farmRun);
 		farmRunOverlay.setGuide(farmRunGuide);
 		farmRunItemOverlay.setRun(farmRun);
 		farmRunItemOverlay.setGuide(farmRunGuide);
 		farmRunSceneOverlay.setGuide(farmRunGuide);
+		farmRunWidgetOverlay.setGuide(farmRunGuide);
 		overlayManager.add(farmRunOverlay);
 		overlayManager.add(farmRunItemOverlay);
 		overlayManager.add(farmRunSceneOverlay);
+		overlayManager.add(farmRunWidgetOverlay);
 		farmRunPanel = new FarmRunPanel(itemManager,
 			() -> clientThread.invoke(this::toggleFarmRun),
 			() -> clientThread.invoke(() ->
 			{
 				farmRun.skip();
 				refreshFarmRun();
-			}));
+			}),
+			order -> saveRouteOrder(order));
 		farmRunButton = NavigationButton.builder()
 			.tooltip("IronOS farm run")
 			.icon(farmRunIcon())
@@ -199,6 +206,7 @@ public class IronmanCompanionPlugin extends Plugin
 		overlayManager.remove(farmRunOverlay);
 		overlayManager.remove(farmRunItemOverlay);
 		overlayManager.remove(farmRunSceneOverlay);
+		overlayManager.remove(farmRunWidgetOverlay);
 		clientToolbar.removeNavigation(farmRunButton);
 		clientThread.invoke(this::clearHintArrow);
 	}
@@ -255,6 +263,21 @@ public class IronmanCompanionPlugin extends Plugin
 			}
 			configManager.unsetConfiguration(group, oldKey);
 		}
+	}
+
+	// The panel's dragged order covers the patches in your run; patches that are
+	// Off keep their old place after them, so turning one back on is predictable
+	private void saveRouteOrder(List<String> dragged)
+	{
+		List<String> order = new ArrayList<>(dragged);
+		for (com.grantbradley.ironmancompanion.farmrun.HerbPatch p : FarmRun.routeOrder(config.herbRouteOrder()))
+		{
+			if (!order.contains(p.name()))
+			{
+				order.add(p.name());
+			}
+		}
+		configManager.setConfiguration(IronmanCompanionConfig.GROUP, "herbRouteOrder", String.join(",", order));
 	}
 
 	/** Recount items and send the panel a fresh view. Call on the client thread. */
@@ -328,7 +351,7 @@ public class IronmanCompanionPlugin extends Plugin
 			String status = st == current && farmRunGuide != null && farmRunGuide.phase() == FarmRunGuide.Phase.COMPOST
 				? "Compost it"
 				: FarmRunPanel.statusText(herbPatches.get(st.patch.regionName), now);
-			steps.add(new FarmRunPanel.StepRow(st.patch.label, st.travel.label(), status, st.done, st == current));
+			steps.add(new FarmRunPanel.StepRow(st.patch.name(), st.patch.label, st.travel.label(), status, st.done, st == current));
 		}
 		FarmRunPanel.View view = new FarmRunPanel.View(farmRun.isActive(), farmRun.doneCount(), needs, steps);
 		SwingUtilities.invokeLater(() -> farmRunPanel.show(view));
@@ -559,7 +582,7 @@ public class IronmanCompanionPlugin extends Plugin
 			}
 			FarmRunGuide.Phase was = farmRunGuide.phase();
 			farmRunGuide.update(farmRun, herbsHere);
-			pointHintArrow(farmRunGuide.targetPatch());
+			pointHintArrow(farmRunGuide.target());
 			if (farmRunGuide.phase() == FarmRunGuide.Phase.COMPOST && was != FarmRunGuide.Phase.COMPOST)
 			{
 				chat("Use your compost on the herbs before moving on.");

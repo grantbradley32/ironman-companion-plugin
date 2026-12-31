@@ -4,7 +4,12 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics;
+import java.awt.Cursor;
 import java.awt.GridLayout;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.util.ArrayList;
+import java.util.function.Consumer;
 import java.util.List;
 import java.util.Map;
 import javax.swing.BorderFactory;
@@ -13,6 +18,7 @@ import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.ui.ColorScheme;
@@ -53,14 +59,17 @@ public class FarmRunPanel extends PluginPanel
 	/** One stop on the route. */
 	public static final class StepRow
 	{
+		/** The patch's id, used when you drag the route into a new order. */
+		final String id;
 		final String patch;
 		final String travel;
 		final String status;
 		final boolean done;
 		final boolean current;
 
-		public StepRow(String patch, String travel, String status, boolean done, boolean current)
+		public StepRow(String id, String patch, String travel, String status, boolean done, boolean current)
 		{
+			this.id = id;
 			this.patch = patch;
 			this.travel = travel;
 			this.status = status;
@@ -93,10 +102,19 @@ public class FarmRunPanel extends PluginPanel
 	private final Progress progress = new Progress();
 	private final JPanel needsList = column();
 	private final JPanel stepsList = column();
+	private final JLabel routeHint = new JLabel();
+	private final Consumer<List<String>> onReorder;
 
-	public FarmRunPanel(ItemManager itemManager, Runnable onStartStop, Runnable onSkip)
+	// Dragging the route into a new order
+	private final List<JPanel> cards = new ArrayList<>();
+	private List<String> routeIds = new ArrayList<>();
+	private int dragFrom = -1;
+	private int dragTo = -1;
+
+	public FarmRunPanel(ItemManager itemManager, Runnable onStartStop, Runnable onSkip, Consumer<List<String>> onReorder)
 	{
 		this.itemManager = itemManager;
+		this.onReorder = onReorder;
 		setLayout(new BorderLayout());
 		setBorder(new EmptyBorder(10, 10, 10, 10));
 
@@ -129,6 +147,10 @@ public class FarmRunPanel extends PluginPanel
 		top.add(needsList);
 
 		top.add(heading("Route"));
+		routeHint.setFont(FontManager.getRunescapeSmallFont());
+		routeHint.setForeground(MUTED);
+		routeHint.setBorder(new EmptyBorder(0, 0, 5, 0));
+		top.add(routeHint);
 		top.add(stepsList);
 
 		JLabel hint = new JLabel(html("Choose patches, teleports and seeds in the IronOS settings under "
@@ -169,10 +191,21 @@ public class FarmRunPanel extends PluginPanel
 		}
 
 		stepsList.removeAll();
+		cards.clear();
+		routeIds = new ArrayList<>();
+		boolean canDrag = !view.active && view.steps.size() > 1;
+		routeHint.setText(canDrag ? "Drag patches to change the order" : view.active ? "Stop the run to change the order" : "");
 		int i = 1;
 		for (StepRow s : view.steps)
 		{
-			stepsList.add(stepCard(i++, s));
+			JPanel card = stepCard(i++, s);
+			if (canDrag)
+			{
+				makeDraggable(card, cards.size());
+			}
+			cards.add(card);
+			routeIds.add(s.id);
+			stepsList.add(card);
 			stepsList.add(gap(4));
 		}
 		revalidate();
@@ -214,9 +247,11 @@ public class FarmRunPanel extends PluginPanel
 		Color accent = s.done ? GREEN : s.current ? ORANGE : ColorScheme.MEDIUM_GRAY_COLOR;
 		JPanel card = new JPanel(new BorderLayout(6, 0));
 		card.setBackground(s.current ? ColorScheme.DARKER_GRAY_HOVER_COLOR : ColorScheme.DARKER_GRAY_COLOR);
-		card.setBorder(BorderFactory.createCompoundBorder(
+		javax.swing.border.Border base = BorderFactory.createCompoundBorder(
 			BorderFactory.createMatteBorder(0, 3, 0, 0, accent),
-			new EmptyBorder(6, 7, 6, 7)));
+			new EmptyBorder(6, 7, 6, 7));
+		card.putClientProperty("baseBorder", base);
+		card.setBorder(base);
 
 		JLabel num = new JLabel(s.done ? "Done" : String.valueOf(number), SwingConstants.CENTER);
 		num.setFont(FontManager.getRunescapeSmallFont());
@@ -241,6 +276,91 @@ public class FarmRunPanel extends PluginPanel
 		status.setForeground(stateColor(s.status));
 		card.add(status, BorderLayout.EAST);
 		return card;
+	}
+
+	private void makeDraggable(JPanel card, int index)
+	{
+		card.setCursor(Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));
+		MouseAdapter drag = new MouseAdapter()
+		{
+			@Override
+			public void mousePressed(MouseEvent e)
+			{
+				dragFrom = index;
+				dragTo = index;
+			}
+
+			@Override
+			public void mouseDragged(MouseEvent e)
+			{
+				if (dragFrom < 0)
+				{
+					return;
+				}
+				int y = SwingUtilities.convertPoint(card, e.getPoint(), stepsList).y;
+				int to = cards.size() - 1;
+				for (int i = 0; i < cards.size(); i++)
+				{
+					JPanel c = cards.get(i);
+					if (y < c.getY() + c.getHeight() / 2)
+					{
+						to = i;
+						break;
+					}
+				}
+				if (to != dragTo)
+				{
+					dragTo = to;
+					markDropTarget();
+				}
+			}
+
+			@Override
+			public void mouseReleased(MouseEvent e)
+			{
+				int from = dragFrom;
+				int to = dragTo;
+				dragFrom = -1;
+				dragTo = -1;
+				markDropTarget();
+				if (from >= 0 && to >= 0 && from != to)
+				{
+					List<String> order = new ArrayList<>(routeIds);
+					String moved = order.remove(from);
+					order.add(to, moved);
+					onReorder.accept(order);
+				}
+			}
+		};
+		// The card's labels sit on top of it, so they need the listener too
+		addDragListener(card, drag);
+	}
+
+	private static void addDragListener(java.awt.Component c, MouseAdapter drag)
+	{
+		c.addMouseListener(drag);
+		c.addMouseMotionListener(drag);
+		if (c instanceof java.awt.Container)
+		{
+			for (java.awt.Component child : ((java.awt.Container) c).getComponents())
+			{
+				addDragListener(child, drag);
+			}
+		}
+	}
+
+	// Show where the dragged patch will land with an orange line above that card
+	private void markDropTarget()
+	{
+		for (int i = 0; i < cards.size(); i++)
+		{
+			JPanel c = cards.get(i);
+			boolean target = dragFrom >= 0 && i == dragTo && dragTo != dragFrom;
+			c.setBorder(BorderFactory.createCompoundBorder(
+				BorderFactory.createMatteBorder(target ? 2 : 0, 0, 0, 0, ORANGE),
+				(javax.swing.border.Border) c.getClientProperty("baseBorder")));
+		}
+		stepsList.repaint();
 	}
 
 	private static Color stateColor(String state)

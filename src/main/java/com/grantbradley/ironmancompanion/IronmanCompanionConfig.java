@@ -174,4 +174,10 @@ public interface IronmanCompanionConfig extends Config
 	{
 		return Travel.Harmony.OFF;
 	}
+
+	@ConfigItem(position = 60, keyName = "herbRouteOrder", name = "Herb route order", description = "Set by dragging patches in the farm run panel", hidden = true, section = herbRunSection)
+	default String herbRouteOrder()
+	{
+		return "";
+	}
 }

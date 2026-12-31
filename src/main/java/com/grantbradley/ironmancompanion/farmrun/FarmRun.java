@@ -112,7 +112,7 @@ public class FarmRun
 	public void plan()
 	{
 		List<Step> route = new ArrayList<>();
-		for (HerbPatch patch : HerbPatch.values())
+		for (HerbPatch patch : routeOrder(config.herbRouteOrder()))
 		{
 			if (patch.enabled(config))
 			{
@@ -141,6 +141,41 @@ public class FarmRun
 			reqs.addAll(s.travel.items());
 		}
 		needs = merge(reqs);
+	}
+
+	/**
+	 * The patches in the order you dragged them into ("ARDOUGNE,FALADOR,..."),
+	 * with any not mentioned added in the default order after them.
+	 */
+	public static List<HerbPatch> routeOrder(String saved)
+	{
+		List<HerbPatch> order = new ArrayList<>();
+		if (saved != null)
+		{
+			for (String name : saved.split(","))
+			{
+				try
+				{
+					HerbPatch p = HerbPatch.valueOf(name.trim());
+					if (!order.contains(p))
+					{
+						order.add(p);
+					}
+				}
+				catch (IllegalArgumentException ignored)
+				{
+					// an old or empty entry
+				}
+			}
+		}
+		for (HerbPatch p : HerbPatch.values())
+		{
+			if (!order.contains(p))
+			{
+				order.add(p);
+			}
+		}
+		return order;
 	}
 
 	public void start()

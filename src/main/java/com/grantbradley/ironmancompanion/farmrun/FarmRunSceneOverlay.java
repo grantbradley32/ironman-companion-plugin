@@ -13,7 +13,7 @@ import net.runelite.client.ui.overlay.OverlayLayer;
 import net.runelite.client.ui.overlay.OverlayPosition;
 import net.runelite.client.ui.overlay.OverlayUtil;
 
-/** Outlines the herb patch you should be using, like Quest Helper's object highlight. */
+/** Outlines the herb patch or Portal Nexus you should use, like Quest Helper's object highlight. */
 public class FarmRunSceneOverlay extends Overlay
 {
 	private static final Color OUTLINE = new Color(255, 152, 31);
@@ -40,7 +40,7 @@ public class FarmRunSceneOverlay extends Overlay
 		{
 			return null;
 		}
-		GameObject patch = guide.targetPatch();
+		GameObject patch = guide.target();
 		if (patch == null)
 		{
 			return null;
@@ -54,10 +54,11 @@ public class FarmRunSceneOverlay extends Overlay
 			graphics.setStroke(new BasicStroke(2));
 			graphics.draw(box);
 		}
-		Point text = patch.getCanvasTextLocation(graphics, "Herb patch", 120);
+		String name = guide.targetName();
+		Point text = patch.getCanvasTextLocation(graphics, name, 120);
 		if (text != null)
 		{
-			OverlayUtil.renderTextLocation(graphics, text, "Herb patch", OUTLINE);
+			OverlayUtil.renderTextLocation(graphics, text, name, OUTLINE);
 		}
 		return null;
 	}
