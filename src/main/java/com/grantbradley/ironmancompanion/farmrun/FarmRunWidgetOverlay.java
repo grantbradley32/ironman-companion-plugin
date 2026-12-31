@@ -39,7 +39,7 @@ public class FarmRunWidgetOverlay extends Overlay
 		{
 			return null;
 		}
-		Rectangle b = entry.getBounds();
+		Rectangle b = FarmRunGuide.rowBounds(entry);
 		if (b == null || b.width <= 0)
 		{
 			return null;

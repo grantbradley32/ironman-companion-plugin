@@ -15,6 +15,7 @@ import net.runelite.api.GameObject;
 import net.runelite.api.ObjectComposition;
 import net.runelite.api.Player;
 import net.runelite.api.WidgetNode;
+import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.util.Text;
 
@@ -29,7 +30,7 @@ public class FarmRunGuide
 	/** What the current stop needs from you. */
 	public enum Phase
 	{
-		NONE, TRAVEL, NEXUS_HOUSE, NEXUS_PORTAL, NEXUS_MENU, RAKE, CLEAR, CURE, HARVEST, PLANT, COMPOST
+		NONE, TRAVEL, WALK, NEXUS_HOUSE, HOUSE_PORTAL, NEXUS_PORTAL, NEXUS_MENU, RAKE, CLEAR, CURE, HARVEST, PLANT, COMPOST
 	}
 
 	// Herb patch objects (base ids). Others are recognised by their farming
@@ -57,7 +58,14 @@ public class FarmRunGuide
 	private final Set<Integer> herbVarbits;
 	private final Set<GameObject> patchesInScene = new HashSet<>();
 	private final Set<GameObject> nexusInScene = new HashSet<>();
+	// Single-destination portals in your house, e.g. "Weiss Portal"
+	private final Set<GameObject> housePortals = new HashSet<>();
 	private Widget nexusEntry;
+	private GameObject housePortal;
+	private WorldPoint walkTo;
+
+	// Within this many tiles of a patch after teleporting, walk there instead of teleporting again
+	private static final int NEARBY_TILES = 90;
 
 	private Phase phase = Phase.NONE;
 	private String instruction;
@@ -81,9 +89,17 @@ public class FarmRunGuide
 		{
 			patchesInScene.add(object);
 		}
-		else if (def != null && def.getName() != null && def.getName().toLowerCase().contains("portal nexus"))
+		else if (def != null && def.getName() != null)
 		{
-			nexusInScene.add(object);
+			String name = def.getName().toLowerCase();
+			if (name.contains("portal nexus"))
+			{
+				nexusInScene.add(object);
+			}
+			else if (name.endsWith(" portal"))
+			{
+				housePortals.add(object);
+			}
 		}
 	}
 
@@ -91,33 +107,62 @@ public class FarmRunGuide
 	{
 		patchesInScene.remove(object);
 		nexusInScene.remove(object);
+		housePortals.remove(object);
 	}
 
 	public void sceneCleared()
 	{
 		patchesInScene.clear();
 		nexusInScene.clear();
+		housePortals.clear();
 		nexusEntry = null;
+		housePortal = null;
 	}
 
-	/** The object to walk to right now: the herb patch, or your Portal Nexus. */
+	/** The object to walk to right now: the herb patch, a house portal or your Portal Nexus. */
 	public GameObject target()
 	{
-		if (phase == Phase.NEXUS_PORTAL)
+		switch (phase)
 		{
-			return nearest(nexusInScene, null);
+			case NEXUS_PORTAL:
+				return nearest(nexusInScene, null);
+			case HOUSE_PORTAL:
+				return housePortal;
+			case NONE:
+			case TRAVEL:
+			case WALK:
+			case NEXUS_HOUSE:
+			case NEXUS_MENU:
+				return null;
+			default:
+				return nearest(patchesInScene, farming.herbVarbitsHere());
 		}
-		if (phase == Phase.NONE || phase == Phase.TRAVEL || phase == Phase.NEXUS_HOUSE || phase == Phase.NEXUS_MENU)
+	}
+
+	/** Where the hint arrow should point: the target object, or the patch you're walking to. */
+	public WorldPoint arrowPoint()
+	{
+		GameObject t = target();
+		if (t != null)
 		{
-			return null;
+			return t.getWorldLocation();
 		}
-		return nearest(patchesInScene, farming.herbVarbitsHere());
+		return phase == Phase.WALK ? walkTo : null;
 	}
 
 	/** What to call the target object on screen. */
 	public String targetName()
 	{
-		return phase == Phase.NEXUS_PORTAL ? "Portal Nexus" : "Herb patch";
+		if (phase == Phase.NEXUS_PORTAL)
+		{
+			return "Portal Nexus";
+		}
+		if (phase == Phase.HOUSE_PORTAL && housePortal != null)
+		{
+			ObjectComposition def = client.getObjectDefinition(housePortal.getId());
+			return def != null ? def.getName() : "Portal";
+		}
+		return "Herb patch";
 	}
 
 	/** The destination to click in the Portal Nexus menu, when it's open. */
@@ -190,14 +235,27 @@ public class FarmRunGuide
 			return;
 		}
 		String state = herbStatesHere.get(step.patch.regionName);
-		String nexusTo = NEXUS_DESTINATION.get(step.patch);
-		if (state == null && nexusTo != null && step.travel.label().startsWith("Portal Nexus"))
+		if (state == null && nearPatch(step.patch))
 		{
-			// Portal Nexus: house teleport, then the nexus, then the destination
+			// Teleported nearby (e.g. the Ectophial drops you at the Ectofuntus): walk the rest
+			walkTo = step.patch.location;
+			set(Phase.WALK, "Walk to the " + step.patch.label + " herb patch (follow the arrow)");
+			return;
+		}
+		String nexusTo = NEXUS_DESTINATION.get(step.patch);
+		if (state == null && nexusTo != null && step.travel.label().startsWith("House portal"))
+		{
+			// House portal or Portal Nexus: house teleport, then the portal, then the destination
 			nexusEntry = findNexusEntry(nexusTo);
+			housePortal = findHousePortal(nexusTo);
 			if (nexusEntry != null)
 			{
-				set(Phase.NEXUS_MENU, "Click " + nexusTo + " in the Portal Nexus");
+				String key = hotkey(nexusEntry);
+				set(Phase.NEXUS_MENU, "Click " + nexusTo + (key != null ? " (or press " + key + ")" : ""));
+			}
+			else if (housePortal != null)
+			{
+				set(Phase.HOUSE_PORTAL, "Enter the " + nexusTo + " portal");
 			}
 			else if (!nexusInScene.isEmpty())
 			{
@@ -270,6 +328,70 @@ public class FarmRunGuide
 	private String compostName()
 	{
 		return config.herbCompost() == Compost.BOTTOMLESS ? "bottomless compost bucket" : config.herbCompost().toString().toLowerCase();
+	}
+
+	private boolean nearPatch(HerbPatch patch)
+	{
+		Player me = client.getLocalPlayer();
+		if (me == null || client.isInInstancedRegion())
+		{
+			return false; // your house is an instance, never "near" a patch
+		}
+		WorldPoint here = me.getWorldLocation();
+		return here.getPlane() == patch.location.getPlane() && here.distanceTo(patch.location) <= NEARBY_TILES;
+	}
+
+	private GameObject findHousePortal(String destination)
+	{
+		String want = destination.toLowerCase();
+		for (GameObject o : housePortals)
+		{
+			ObjectComposition def = client.getObjectDefinition(o.getId());
+			if (def != null && def.getName() != null && def.getName().toLowerCase().contains(want))
+			{
+				return o;
+			}
+		}
+		return null;
+	}
+
+	// "6 : Civitas illa Fortis" -> "6"
+	private static String hotkey(Widget entry)
+	{
+		String t = Text.removeTags(entry.getText() == null ? "" : entry.getText()).trim();
+		int colon = t.indexOf(':');
+		if (colon > 0 && colon <= 3)
+		{
+			return t.substring(0, colon).trim();
+		}
+		return null;
+	}
+
+	/**
+	 * The screen area to outline for a Portal Nexus line: the full row of the
+	 * list, cut to the visible part of the scrolling list so it never hangs off.
+	 * Null if the line is scrolled out of view.
+	 */
+	public static java.awt.Rectangle rowBounds(Widget entry)
+	{
+		java.awt.Rectangle b = entry.getBounds();
+		if (b == null)
+		{
+			return null;
+		}
+		Widget list = entry.getParent();
+		while (list != null && list.getScrollHeight() <= 0)
+		{
+			list = list.getParent();
+		}
+		if (list == null)
+		{
+			return b;
+		}
+		java.awt.Rectangle view = list.getBounds();
+		java.awt.Rectangle row = new java.awt.Rectangle(view.x, b.y, view.width, b.height);
+		java.awt.Rectangle visible = row.intersection(view);
+		return visible.isEmpty() ? null : visible;
 	}
 
 	// Look through the open interfaces for the nexus menu line naming this destination

@@ -25,7 +25,7 @@ public interface Travel
 	ItemReq FAIRY_STAFF = ItemReq.optional("Dramen or Lunar staff", 1, "Dramen staff", "Lunar staff");
 	ItemReq LAW = ItemReq.runes("Law rune", 1, "Law rune");
 	ItemReq SKILLS = ItemReq.of("Skills necklace", 1, "Skills necklace(*");
-	/** Getting to your house for the Portal Nexus: a tab, construction cape or max cape. */
+	/** Getting to your house for a portal or the Portal Nexus: a tab, construction cape or max cape. */
 	ItemReq HOUSE = ItemReq.of("House teleport (tab or cape)", 1, "Teleport to house", "Construction cape*", "Max cape");
 
 	static List<ItemReq> list(ItemReq... reqs)
@@ -37,7 +37,7 @@ public interface Travel
 	{
 		OFF("Off", "Off", ""),
 		EXPLORERS_RING("Explorer's ring", "Explorer's ring (2+)", "Right-click Explorer's ring > Teleport", ItemReq.of("Explorer's ring 2+", 1, "Explorer's ring 2", "Explorer's ring 3", "Explorer's ring 4")),
-		NEXUS("Portal Nexus", "Portal Nexus: Falador", "Teleport to house, Portal Nexus > Falador", HOUSE),
+		NEXUS("House portal", "House portal: Falador", "Teleport to house, then the Falador portal or Portal Nexus", HOUSE),
 		TABLET("Teleport tablet", "Falador teleport tablet", "Break the Falador teleport tablet", ItemReq.supply("Falador teleport", 1, "Falador teleport")),
 		SPELL("Teleport spell", "Falador Teleport spell", "Cast Falador Teleport", LAW, ItemReq.runes("Air rune", 3, "Air rune"), ItemReq.runes("Water rune", 1, "Water rune")),
 		GLORY("Amulet of glory", "Amulet of glory: Draynor", "Rub amulet of glory > Draynor Village", ItemReq.of("Amulet of glory", 1, "Amulet of glory(*", "Amulet of eternal glory")),
@@ -89,7 +89,7 @@ public interface Travel
 	{
 		OFF("Off", "Off", ""),
 		ECTOPHIAL("Ectophial", "Ectophial", "Empty the Ectophial", ItemReq.of("Ectophial", 1, "Ectophial")),
-		NEXUS("Portal Nexus", "Portal Nexus: Kharyrll", "Teleport to house, Portal Nexus > Kharyrll", HOUSE),
+		NEXUS("House portal", "House portal: Kharyrll", "Teleport to house, then the Kharyrll portal or Portal Nexus", HOUSE),
 		FAIRY_RING("Fairy ring", "Fairy ring ALQ", "Use a fairy ring: ALQ", FAIRY_STAFF),
 		FENKENSTRAIN("Fenkenstrain tablet", "Fenkenstrain's Castle tablet", "Break the Fenkenstrain's Castle tablet", ItemReq.supply("Fenkenstrain's castle teleport", 1, "Fenkenstrain's castle teleport")),
 		KHARYRLL("Kharyrll tablet", "Kharyrll tablet", "Break the Kharyrll tablet", ItemReq.supply("Kharyrll teleport", 1, "Kharyrll teleport"));
@@ -139,7 +139,7 @@ public interface Travel
 	{
 		OFF("Off", "Off", ""),
 		CATHERBY_SPELL("Lunar spell", "Catherby Teleport (Lunar)", "Cast Catherby Teleport", LAW, ItemReq.runes("Astral rune", 3, "Astral rune"), ItemReq.runes("Water rune", 10, "Water rune")),
-		NEXUS("Portal Nexus", "Portal Nexus: Catherby", "Teleport to house, Portal Nexus > Catherby", HOUSE),
+		NEXUS("House portal", "House portal: Catherby", "Teleport to house, then the Catherby portal or Portal Nexus", HOUSE),
 		CAMELOT_TABLET("Camelot tablet", "Camelot teleport tablet", "Break the Camelot tablet, run east", ItemReq.supply("Camelot teleport", 1, "Camelot teleport")),
 		CAMELOT_SPELL("Camelot spell", "Camelot Teleport spell", "Cast Camelot Teleport, run east", LAW, ItemReq.runes("Air rune", 5, "Air rune"));
 
@@ -189,7 +189,7 @@ public interface Travel
 		OFF("Off", "Off", ""),
 		ARDOUGNE_CLOAK("Ardougne cloak", "Ardougne cloak (2+)", "Right-click Ardougne cloak > Farm Teleport", ItemReq.of("Ardougne cloak 2+", 1, "Ardougne cloak 2", "Ardougne cloak 3", "Ardougne cloak 4", "Ardougne max cape")),
 		MAX_CAPE("Max cape", "Max or fishing cape: Fishing Guild", "Cape teleport > Fishing Guild", ItemReq.of("Max cape or fishing cape", 1, "Max cape", "Fishing cape*", "Ardougne max cape")),
-		NEXUS("Portal Nexus", "Portal Nexus: Fishing Guild", "Teleport to house, Portal Nexus > Fishing Guild", HOUSE),
+		NEXUS("House portal", "House portal: Fishing Guild", "Teleport to house, then the Fishing Guild portal or Portal Nexus", HOUSE),
 		SKILLS_NECKLACE("Skills necklace", "Skills necklace: Fishing Guild", "Rub skills necklace > Fishing Guild", SKILLS),
 		TABLET("Teleport tablet", "Ardougne teleport tablet", "Break the Ardougne tablet", ItemReq.supply("Ardougne teleport", 1, "Ardougne teleport")),
 		SPELL("Teleport spell", "Ardougne Teleport spell", "Cast Ardougne Teleport", LAW.times(2), ItemReq.runes("Water rune", 2, "Water rune")),
@@ -341,7 +341,7 @@ public interface Travel
 		OFF("Off", "Off", ""),
 		QUETZAL_WHISTLE("Quetzal whistle", "Quetzal whistle: Hunter Guild", "Blow quetzal whistle > Hunter Guild, run north", ItemReq.of("Quetzal whistle", 1, "Basic quetzal whistle", "Enhanced quetzal whistle", "Perfected quetzal whistle")),
 		HUNTER_CAPE("Max cape", "Max or hunter cape: Hunter Guild", "Cape teleport > Hunter Guild, run north", ItemReq.of("Max cape or hunter cape", 1, "Max cape", "Hunter cape*")),
-		NEXUS("Portal Nexus", "Portal Nexus: Civitas + quetzal", "Portal Nexus > Civitas, quetzal to Hunter Guild", HOUSE),
+		NEXUS("House portal", "House portal: Civitas + quetzal", "House portal or Nexus > Civitas, quetzal to Hunter Guild", HOUSE),
 		CIVITAS_TABLET("Civitas tablet", "Civitas tablet + quetzal", "Break Civitas tablet, quetzal to Hunter Guild", ItemReq.supply("Civitas illa fortis teleport", 1, "Civitas illa fortis teleport")),
 		FAIRY_RING("Fairy ring", "Fairy ring AJP", "Use a fairy ring: AJP, run north-west", FAIRY_STAFF);
 
@@ -390,7 +390,7 @@ public interface Travel
 	{
 		OFF("Off", "Off", ""),
 		STONY_BASALT("Stony basalt", "Stony basalt", "Break stony basalt", ItemReq.of("Stony basalt", 1, "Stony basalt")),
-		NEXUS("Portal Nexus", "Portal Nexus: Troll Stronghold", "Teleport to house, Portal Nexus > Troll Stronghold", HOUSE),
+		NEXUS("House portal", "House portal: Troll Stronghold", "Teleport to house, then the Troll Stronghold portal or Portal Nexus", HOUSE),
 		TROLLHEIM_TABLET("Trollheim tablet", "Trollheim teleport tablet", "Break Trollheim tablet, head to the stronghold roof", ItemReq.supply("Trollheim teleport", 1, "Trollheim teleport")),
 		TROLLHEIM_SPELL("Trollheim spell", "Trollheim Teleport spell", "Cast Trollheim Teleport, head to the stronghold roof", LAW.times(2), ItemReq.runes("Fire rune", 2, "Fire rune"));
 
@@ -439,7 +439,7 @@ public interface Travel
 	{
 		OFF("Off", "Off", ""),
 		ICY_BASALT("Icy basalt", "Icy basalt", "Break icy basalt", ItemReq.of("Icy basalt", 1, "Icy basalt")),
-		NEXUS("Portal Nexus", "Portal Nexus: Weiss", "Teleport to house, Portal Nexus > Weiss", HOUSE),
+		NEXUS("House portal", "House portal: Weiss", "Teleport to house, then the Weiss portal or Portal Nexus", HOUSE),
 		FAIRY_RING("Fairy ring", "Fairy ring DKS + Larry's boat", "Fairy ring DKS, then Larry's boat to Weiss", FAIRY_STAFF);
 
 		private final String shortName;
@@ -487,7 +487,7 @@ public interface Travel
 	{
 		OFF("Off", "Off", ""),
 		TABLET("Teleport tablet", "Harmony Island teleport", "Break the Harmony Island tablet", ItemReq.supply("Harmony island teleport", 1, "Harmony island teleport")),
-		NEXUS("Portal Nexus", "Portal Nexus: Harmony Island", "Teleport to house, Portal Nexus > Harmony Island", HOUSE),
+		NEXUS("House portal", "House portal: Harmony Island", "Teleport to house, then the Harmony Island portal or Portal Nexus", HOUSE),
 		MOS_LEHARMLESS("Mos le'harmless scroll", "Mos le'harmless scroll", "Read the Mos le'harmless scroll, talk to Brother Tranquility", ItemReq.supply("Mos le'harmless teleport", 1, "Mos le'harmless teleport"));
 
 		private final String shortName;

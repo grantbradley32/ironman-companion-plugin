@@ -358,14 +358,13 @@ public class IronmanCompanionPlugin extends Plugin
 	}
 
 	// Yellow arrow over the patch to use, like Quest Helper
-	private void pointHintArrow(GameObject patch)
+	private void pointHintArrow(WorldPoint at)
 	{
-		if (patch == null)
+		if (at == null)
 		{
 			clearHintArrow();
 			return;
 		}
-		WorldPoint at = patch.getWorldLocation();
 		if (!at.equals(hintArrowAt))
 		{
 			client.setHintArrow(at);
@@ -582,7 +581,7 @@ public class IronmanCompanionPlugin extends Plugin
 			}
 			FarmRunGuide.Phase was = farmRunGuide.phase();
 			farmRunGuide.update(farmRun, herbsHere);
-			pointHintArrow(farmRunGuide.target());
+			pointHintArrow(farmRunGuide.arrowPoint());
 			if (farmRunGuide.phase() == FarmRunGuide.Phase.COMPOST && was != FarmRunGuide.Phase.COMPOST)
 			{
 				chat("Use your compost on the herbs before moving on.");
