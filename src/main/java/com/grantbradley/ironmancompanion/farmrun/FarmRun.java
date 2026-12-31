@@ -22,6 +22,8 @@ public class FarmRun
 		public final HerbPatch patch;
 		public final Travel travel;
 		public boolean done;
+		/** Compost (or Fertile Soil) has been used on this patch during the run. */
+		public boolean composted;
 
 		Step(HerbPatch patch, Travel travel)
 		{
@@ -166,9 +168,28 @@ public class FarmRun
 		}
 	}
 
+	/** True when the run expects compost on every patch. */
+	public boolean needsCompost()
+	{
+		return config.herbCompost() != Compost.NONE;
+	}
+
+	/** Note that compost went on the herb patch in the area you're standing in. */
+	public void markComposted(Map<String, String> herbStatesHere)
+	{
+		for (Step s : steps)
+		{
+			if (!s.done && herbStatesHere.containsKey(s.patch.regionName))
+			{
+				s.composted = true;
+			}
+		}
+	}
+
 	/**
 	 * Called each game tick with the herb patches around you. A stop counts as
-	 * done once its patch has something growing in it.
+	 * done once its patch has something growing in it and, if the run uses
+	 * compost, the patch has been composted.
 	 *
 	 * @return true when this tick finished a stop
 	 */
@@ -181,7 +202,7 @@ public class FarmRun
 		boolean changed = false;
 		for (Step s : steps)
 		{
-			if (!s.done && "GROWING".equals(herbStatesHere.get(s.patch.regionName)))
+			if (!s.done && "GROWING".equals(herbStatesHere.get(s.patch.regionName)) && (s.composted || !needsCompost()))
 			{
 				s.done = true;
 				changed = true;

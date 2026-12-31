@@ -290,8 +290,10 @@ public class IronmanCompanionPlugin extends Plugin
 		List<FarmRunPanel.StepRow> steps = new ArrayList<>();
 		for (FarmRun.Step st : farmRun.steps())
 		{
-			steps.add(new FarmRunPanel.StepRow(st.patch.label, st.travel.label(),
-				FarmRunPanel.statusText(herbPatches.get(st.patch.regionName), now), st.done, st == current));
+			String status = st == current && farmRunGuide != null && farmRunGuide.phase() == FarmRunGuide.Phase.COMPOST
+				? "Compost it"
+				: FarmRunPanel.statusText(herbPatches.get(st.patch.regionName), now);
+			steps.add(new FarmRunPanel.StepRow(st.patch.label, st.travel.label(), status, st.done, st == current));
 		}
 		FarmRunPanel.View view = new FarmRunPanel.View(farmRun.isActive(), farmRun.doneCount(), needs, steps);
 		SwingUtilities.invokeLater(() -> farmRunPanel.show(view));
@@ -357,6 +359,12 @@ public class IronmanCompanionPlugin extends Plugin
 	// ---------- Sharing with friends ----------
 
 	private static final Pattern COLLECTION_LOG = Pattern.compile("New item added to your collection log: (.+)");
+	// The same compost messages RuneLite's Time Tracking plugin reads
+	private static final Pattern COMPOST_USED = Pattern.compile(
+		"You treat the .+ with (ultra|super|)compost\\."
+			+ "|^The .+ has been treated with (ultra|super|)compost"
+			+ "|This .+ has already been (treated|fertilised) with (ultra|super|)compost"
+			+ "|The soil has been treated with (ultra|super|)compost");
 	private static final Pattern QUEST_DONE = Pattern.compile("[Cc]ongratulations, you've completed a quest: (.+?)\\.?$");
 	private static final Pattern COMBAT_TASK = Pattern.compile("[Cc]ongratulations, you've completed an? (\\w+) combat task: (.+?)\\.?( \\(.*)?$");
 
@@ -387,6 +395,12 @@ public class IronmanCompanionPlugin extends Plugin
 			return;
 		}
 		String msg = Text.removeTags(event.getMessage());
+
+		if (farmRun != null && farmRun.isActive() && COMPOST_USED.matcher(msg).find())
+		{
+			farmRun.markComposted(farming.herbStatesHere());
+			refreshFarmRun();
+		}
 
 		Matcher m = COLLECTION_LOG.matcher(msg);
 		if (m.find())
@@ -508,8 +522,14 @@ public class IronmanCompanionPlugin extends Plugin
 				chat(next == null ? "Herb run complete!" : before.patch.label + " planted. Next: " + next.patch.label + ": " + next.travel.how() + ".");
 				refreshFarmRun();
 			}
+			FarmRunGuide.Phase was = farmRunGuide.phase();
 			farmRunGuide.update(farmRun, herbsHere);
 			pointHintArrow(farmRunGuide.targetPatch());
+			if (farmRunGuide.phase() == FarmRunGuide.Phase.COMPOST && was != FarmRunGuide.Phase.COMPOST)
+			{
+				chat("Use your compost on the herbs before moving on.");
+				refreshFarmRun();
+			}
 		}
 		else if (hintArrowAt != null)
 		{

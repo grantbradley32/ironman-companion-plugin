@@ -24,7 +24,7 @@ public class FarmRunGuide
 	/** What the current stop needs from you. */
 	public enum Phase
 	{
-		NONE, TRAVEL, RAKE, CLEAR, CURE, HARVEST, PLANT
+		NONE, TRAVEL, RAKE, CLEAR, CURE, HARVEST, PLANT, COMPOST
 	}
 
 	// Herb patch objects (base ids); patches not listed are recognised by name
@@ -149,6 +149,7 @@ public class FarmRunGuide
 			return;
 		}
 		ItemReq seed = ItemReq.supply(config.herbSeed().itemName, 1, config.herbSeed().itemName);
+		ItemReq compost = config.herbCompost().req(1);
 		switch (state)
 		{
 			case "WEEDS":
@@ -164,20 +165,37 @@ public class FarmRunGuide
 				set(Phase.HARVEST, "Pick the herbs");
 				break;
 			case "EMPTY":
-				ItemReq compost = config.herbCompost().req(1);
-				if (compost != null)
+				if (compost != null && !step.composted)
 				{
-					set(Phase.PLANT, "Use your compost, then plant a " + config.herbSeed().itemName.toLowerCase(), compost, seed);
+					set(Phase.PLANT, "Use your " + compostName() + ", then plant a " + seedName(), compost, seed);
 				}
 				else
 				{
-					set(Phase.PLANT, "Plant a " + config.herbSeed().itemName.toLowerCase(), seed);
+					set(Phase.PLANT, "Plant a " + seedName(), seed);
 				}
 				break;
+			case "GROWING":
+				if (compost != null && !step.composted)
+				{
+					// Planted but not composted yet: don't move on until it is
+					set(Phase.COMPOST, "Use your " + compostName() + " on the herbs before moving on", compost);
+					break;
+				}
+				set(Phase.NONE, null);
+				break;
 			default:
-				// Growing: the run marks this stop done and moves on
 				set(Phase.NONE, null);
 		}
+	}
+
+	private String seedName()
+	{
+		return config.herbSeed().itemName.toLowerCase();
+	}
+
+	private String compostName()
+	{
+		return config.herbCompost() == Compost.BOTTOMLESS ? "bottomless compost bucket" : config.herbCompost().toString().toLowerCase();
 	}
 
 	private void set(Phase phase, String instruction, ItemReq... items)

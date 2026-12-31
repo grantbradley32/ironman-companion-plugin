@@ -253,7 +253,7 @@ public class FarmRunPanel extends PluginPanel
 		{
 			return RED;
 		}
-		if (state.startsWith("Weeds") || state.startsWith("Empty"))
+		if (state.startsWith("Weeds") || state.startsWith("Empty") || state.startsWith("Compost"))
 		{
 			return ORANGE;
 		}
