@@ -161,6 +161,8 @@ public class IronmanCompanionPlugin extends Plugin
 		firebase = new FirebaseSync(httpClient, gson, this::chatLater);
 		lastUploadedTimers = null;
 
+		migrateHerbSettings();
+
 		// Farm run helper: side panel, on-screen guide and bank highlights
 		farmRun = new FarmRun(config);
 		farmRun.plan();
@@ -220,6 +222,39 @@ public class IronmanCompanionPlugin extends Plugin
 			}
 		}
 		refreshFarmRun();
+	}
+
+	/**
+	 * Earlier versions had an on/off box per herb patch plus a travel setting.
+	 * Now the travel setting has an Off choice; carry over what people picked.
+	 */
+	private void migrateHerbSettings()
+	{
+		String group = IronmanCompanionConfig.GROUP;
+		String[][] patches = {
+			{"Ardougne", null}, {"Catherby", null}, {"Falador", null}, {"Morytania", null}, {"Hosidius", null},
+			{"FarmingGuild", "SKILLS_NECKLACE"}, {"Ortus", "QUETZAL_WHISTLE"}, {"TrollStronghold", "STONY_BASALT"},
+			{"Weiss", "ICY_BASALT"}, {"Harmony", "TABLET"}};
+		for (String[] p : patches)
+		{
+			String oldKey = "herb" + p[0];
+			String travelKey = "travel" + p[0];
+			String wasOn = configManager.getConfiguration(group, oldKey);
+			if (wasOn == null)
+			{
+				continue;
+			}
+			if ("false".equals(wasOn))
+			{
+				configManager.setConfiguration(group, travelKey, "OFF");
+			}
+			else if (p[1] != null && configManager.getConfiguration(group, travelKey) == null)
+			{
+				// It was on with the old default teleport, which is now Off by default
+				configManager.setConfiguration(group, travelKey, p[1]);
+			}
+			configManager.unsetConfiguration(group, oldKey);
+		}
 	}
 
 	/** Recount items and send the panel a fresh view. Call on the client thread. */

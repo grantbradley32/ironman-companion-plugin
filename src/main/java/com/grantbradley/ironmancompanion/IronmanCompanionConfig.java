@@ -105,123 +105,73 @@ public interface IronmanCompanionConfig extends Config
 		return false;
 	}
 
-	@ConfigItem(position = 30, keyName = "herbArdougne", name = "Ardougne", description = "Include the Ardougne herb patch", section = herbRunSection)
-	default boolean herbArdougne()
-	{
-		return true;
-	}
 
-	@ConfigItem(position = 31, keyName = "travelArdougne", name = "  Travel", description = "How you get to the Ardougne herb patch", section = herbRunSection)
+	@ConfigItem(position = 31, keyName = "travelArdougne", name = "Ardougne", description = "How you get to the Ardougne herb patch, or Off to leave it out of your run", section = herbRunSection)
 	default Travel.Ardougne travelArdougne()
 	{
 		return Travel.Ardougne.ARDOUGNE_CLOAK;
 	}
 
-	@ConfigItem(position = 32, keyName = "herbCatherby", name = "Catherby", description = "Include the Catherby herb patch", section = herbRunSection)
-	default boolean herbCatherby()
-	{
-		return true;
-	}
 
-	@ConfigItem(position = 33, keyName = "travelCatherby", name = "  Travel", description = "How you get to the Catherby herb patch", section = herbRunSection)
+	@ConfigItem(position = 33, keyName = "travelCatherby", name = "Catherby", description = "How you get to the Catherby herb patch, or Off to leave it out of your run", section = herbRunSection)
 	default Travel.Catherby travelCatherby()
 	{
 		return Travel.Catherby.CAMELOT_TABLET;
 	}
 
-	@ConfigItem(position = 34, keyName = "herbFalador", name = "Falador", description = "Include the Falador herb patch", section = herbRunSection)
-	default boolean herbFalador()
-	{
-		return true;
-	}
 
-	@ConfigItem(position = 35, keyName = "travelFalador", name = "  Travel", description = "How you get to the Falador herb patch", section = herbRunSection)
+	@ConfigItem(position = 35, keyName = "travelFalador", name = "Falador", description = "How you get to the Falador herb patch, or Off to leave it out of your run", section = herbRunSection)
 	default Travel.Falador travelFalador()
 	{
 		return Travel.Falador.EXPLORERS_RING;
 	}
 
-	@ConfigItem(position = 36, keyName = "herbMorytania", name = "Port Phasmatys", description = "Include the Port Phasmatys herb patch", section = herbRunSection)
-	default boolean herbMorytania()
-	{
-		return true;
-	}
 
-	@ConfigItem(position = 37, keyName = "travelMorytania", name = "  Travel", description = "How you get to the Port Phasmatys herb patch", section = herbRunSection)
+	@ConfigItem(position = 37, keyName = "travelMorytania", name = "Port Phasmatys", description = "How you get to the Port Phasmatys herb patch, or Off to leave it out of your run", section = herbRunSection)
 	default Travel.Morytania travelMorytania()
 	{
 		return Travel.Morytania.ECTOPHIAL;
 	}
 
-	@ConfigItem(position = 38, keyName = "herbHosidius", name = "Hosidius", description = "Include the Hosidius herb patch", section = herbRunSection)
-	default boolean herbHosidius()
-	{
-		return true;
-	}
 
-	@ConfigItem(position = 39, keyName = "travelHosidius", name = "  Travel", description = "How you get to the Hosidius herb patch", section = herbRunSection)
+	@ConfigItem(position = 39, keyName = "travelHosidius", name = "Hosidius", description = "How you get to the Hosidius herb patch, or Off to leave it out of your run", section = herbRunSection)
 	default Travel.Hosidius travelHosidius()
 	{
 		return Travel.Hosidius.XERICS_TALISMAN;
 	}
 
-	@ConfigItem(position = 40, keyName = "herbFarmingGuild", name = "Farming Guild", description = "Include the Farming Guild herb patch (65 Farming)", section = herbRunSection)
-	default boolean herbFarmingGuild()
-	{
-		return false;
-	}
 
-	@ConfigItem(position = 41, keyName = "travelFarmingGuild", name = "  Travel", description = "How you get to the Farming Guild herb patch", section = herbRunSection)
+	@ConfigItem(position = 41, keyName = "travelFarmingGuild", name = "Farming Guild", description = "How you get to the Farming Guild herb patch, or Off to leave it out of your run (needs 65 Farming)", section = herbRunSection)
 	default Travel.FarmingGuild travelFarmingGuild()
 	{
-		return Travel.FarmingGuild.SKILLS_NECKLACE;
+		return Travel.FarmingGuild.OFF;
 	}
 
-	@ConfigItem(position = 42, keyName = "herbOrtus", name = "Ortus Farm", description = "Include the Ortus Farm herb patch", section = herbRunSection)
-	default boolean herbOrtus()
-	{
-		return false;
-	}
 
-	@ConfigItem(position = 43, keyName = "travelOrtus", name = "  Travel", description = "How you get to the Ortus Farm herb patch", section = herbRunSection)
+	@ConfigItem(position = 43, keyName = "travelOrtus", name = "Ortus Farm", description = "How you get to the Ortus Farm herb patch, or Off to leave it out of your run", section = herbRunSection)
 	default Travel.Ortus travelOrtus()
 	{
-		return Travel.Ortus.QUETZAL_WHISTLE;
+		return Travel.Ortus.OFF;
 	}
 
-	@ConfigItem(position = 44, keyName = "herbTrollStronghold", name = "Troll Stronghold", description = "Include the Troll Stronghold herb patch (My Arm's Big Adventure)", section = herbRunSection)
-	default boolean herbTrollStronghold()
-	{
-		return false;
-	}
 
-	@ConfigItem(position = 45, keyName = "travelTrollStronghold", name = "  Travel", description = "How you get to the Troll Stronghold herb patch", section = herbRunSection)
+	@ConfigItem(position = 45, keyName = "travelTrollStronghold", name = "Troll Stronghold", description = "How you get to the Troll Stronghold herb patch, or Off to leave it out of your run (needs My Arm's Big Adventure)", section = herbRunSection)
 	default Travel.TrollStronghold travelTrollStronghold()
 	{
-		return Travel.TrollStronghold.STONY_BASALT;
+		return Travel.TrollStronghold.OFF;
 	}
 
-	@ConfigItem(position = 46, keyName = "herbWeiss", name = "Weiss", description = "Include the Weiss herb patch (Making Friends with My Arm)", section = herbRunSection)
-	default boolean herbWeiss()
-	{
-		return false;
-	}
 
-	@ConfigItem(position = 47, keyName = "travelWeiss", name = "  Travel", description = "How you get to the Weiss herb patch", section = herbRunSection)
+	@ConfigItem(position = 47, keyName = "travelWeiss", name = "Weiss", description = "How you get to the Weiss herb patch, or Off to leave it out of your run (needs Making Friends with My Arm)", section = herbRunSection)
 	default Travel.Weiss travelWeiss()
 	{
-		return Travel.Weiss.ICY_BASALT;
+		return Travel.Weiss.OFF;
 	}
 
-	@ConfigItem(position = 48, keyName = "herbHarmony", name = "Harmony Island", description = "Include the Harmony Island herb patch (Morytania Elite diary)", section = herbRunSection)
-	default boolean herbHarmony()
-	{
-		return false;
-	}
 
-	@ConfigItem(position = 49, keyName = "travelHarmony", name = "  Travel", description = "How you get to the Harmony Island herb patch", section = herbRunSection)
+	@ConfigItem(position = 49, keyName = "travelHarmony", name = "Harmony Island", description = "How you get to the Harmony Island herb patch, or Off to leave it out of your run (needs Morytania Elite diary)", section = herbRunSection)
 	default Travel.Harmony travelHarmony()
 	{
-		return Travel.Harmony.TABLET;
+		return Travel.Harmony.OFF;
 	}
 }
