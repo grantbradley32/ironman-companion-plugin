@@ -156,7 +156,7 @@ public class IronmanCompanionPlugin extends Plugin
 		farmRunItemOverlay.setRun(farmRun);
 		overlayManager.add(farmRunOverlay);
 		overlayManager.add(farmRunItemOverlay);
-		farmRunPanel = new FarmRunPanel(
+		farmRunPanel = new FarmRunPanel(itemManager,
 			() -> clientThread.invoke(this::toggleFarmRun),
 			() -> clientThread.invoke(() ->
 			{
@@ -227,13 +227,33 @@ public class IronmanCompanionPlugin extends Plugin
 		farmRun.count(carried.toArray(new Item[0]), bank == null ? null : bank.getItems(),
 			id -> itemManager.getItemComposition(itemManager.canonicalize(id)).getName());
 
-		List<String[]> needs = new ArrayList<>();
+		List<FarmRunPanel.NeedRow> needs = new ArrayList<>();
 		for (FarmRun.Need n : farmRun.needs())
 		{
-			String key = n.satisfied() ? "ok" : n.req.optional ? "optional" : n.available() ? "take" : "missing";
-			String have = n.satisfied() ? "✓ " + n.req.quantity
-				: n.carried + "/" + n.req.quantity + (n.inBank > 0 ? " (" + n.inBank + " in bank)" : "");
-			needs.add(new String[]{(n.req.quantity > 1 ? n.req.quantity + " x " : "") + n.req.label, have, key});
+			String status;
+			Color color;
+			if (n.satisfied())
+			{
+				status = "Packed";
+				color = new Color(0, 200, 83);
+			}
+			else if (n.req.optional)
+			{
+				status = n.available() ? "In bank" : "Optional";
+				color = new Color(160, 160, 160);
+			}
+			else if (n.available())
+			{
+				status = "Take " + (n.req.quantity - n.carried);
+				color = new Color(255, 152, 31);
+			}
+			else
+			{
+				status = "Need " + (n.req.quantity - n.carried - n.inBank);
+				color = new Color(255, 90, 90);
+			}
+			String label = (n.req.quantity > 1 ? n.req.quantity + " x " : "") + n.req.label;
+			needs.add(new FarmRunPanel.NeedRow(label, status, color, n.iconId));
 		}
 
 		Map<String, Map<String, Object>> herbPatches = new HashMap<>();
@@ -246,12 +266,11 @@ public class IronmanCompanionPlugin extends Plugin
 		}
 		long now = Instant.now().getEpochSecond();
 		FarmRun.Step current = farmRun.isActive() ? farmRun.current() : null;
-		List<String[]> steps = new ArrayList<>();
-		for (FarmRun.Step s : farmRun.steps())
+		List<FarmRunPanel.StepRow> steps = new ArrayList<>();
+		for (FarmRun.Step st : farmRun.steps())
 		{
-			String key = s.done ? "done" : s == current ? "current" : "todo";
-			steps.add(new String[]{s.patch.label, s.travel.label(),
-				FarmRunPanel.statusText(herbPatches.get(s.patch.regionName), now), key});
+			steps.add(new FarmRunPanel.StepRow(st.patch.label, st.travel.label(),
+				FarmRunPanel.statusText(herbPatches.get(st.patch.regionName), now), st.done, st == current));
 		}
 		FarmRunPanel.View view = new FarmRunPanel.View(farmRun.isActive(), farmRun.doneCount(), needs, steps);
 		SwingUtilities.invokeLater(() -> farmRunPanel.show(view));

@@ -36,6 +36,8 @@ public class FarmRun
 		public final ItemReq req;
 		public int carried;
 		public int inBank;
+		/** An item you own that matches, for the panel's picture (0 if none). */
+		public int iconId;
 
 		Need(ItemReq req)
 		{
@@ -119,7 +121,7 @@ public class FarmRun
 
 		List<ItemReq> reqs = new ArrayList<>();
 		int patches = route.size();
-		reqs.add(ItemReq.of(config.herbSeed().itemName, patches, config.herbSeed().itemName));
+		reqs.add(ItemReq.supply(config.herbSeed().itemName, patches, config.herbSeed().itemName));
 		ItemReq compost = config.herbCompost().req(patches);
 		if (compost != null)
 		{
@@ -131,7 +133,7 @@ public class FarmRun
 		{
 			reqs.add(ItemReq.of("Rake", 1, "Rake"));
 		}
-		reqs.add(ItemReq.optional("Magic secateurs (+10% herbs)", 1, "Magic secateurs"));
+		reqs.add(ItemReq.optional("Magic secateurs", 1, "Magic secateurs"));
 		for (Step s : route)
 		{
 			reqs.addAll(s.travel.items());
@@ -199,6 +201,7 @@ public class FarmRun
 		{
 			n.carried = 0;
 			n.inBank = 0;
+			n.iconId = 0;
 		}
 		tally(carried, nameOf, true);
 		tally(bank, nameOf, false);
@@ -222,6 +225,10 @@ public class FarmRun
 			{
 				if (n.req.matches(name))
 				{
+					if (n.iconId == 0)
+					{
+						n.iconId = item.getId();
+					}
 					if (carried)
 					{
 						n.carried += item.getQuantity();
@@ -283,9 +290,7 @@ public class FarmRun
 			{
 				ItemReq old = merged.get(found);
 				// Charged jewellery and staffs only need one; runes and tablets add up
-				String l = old.label.toLowerCase();
-				boolean stacks = l.endsWith("rune") || l.contains("teleport") || l.contains("compost") || l.endsWith("seed");
-				merged.set(found, stacks ? old.times(old.quantity + r.quantity) : old);
+				merged.set(found, old.consumable ? old.times(old.quantity + r.quantity) : old);
 			}
 		}
 		List<Need> needs = new ArrayList<>();

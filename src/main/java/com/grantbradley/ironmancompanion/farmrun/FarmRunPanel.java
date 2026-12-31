@@ -3,6 +3,7 @@ package com.grantbradley.ironmancompanion.farmrun;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
+import java.awt.Graphics;
 import java.awt.GridLayout;
 import java.util.List;
 import java.util.Map;
@@ -11,32 +12,72 @@ import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.SwingConstants;
 import javax.swing.border.EmptyBorder;
+import net.runelite.client.game.ItemManager;
 import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.PluginPanel;
 
 /**
- * The sidebar panel: start or stop a herb run, see what to bring and the route
- * with each patch's status. It only shows what the plugin hands it; buttons
- * call back into the plugin, which does the work on the game thread.
+ * The sidebar panel: start or stop a herb run, see what to bring (with item
+ * pictures) and the route with each patch's status. It only shows what the
+ * plugin hands it; the buttons call back into the plugin, which does the work
+ * on the game thread.
  */
 public class FarmRunPanel extends PluginPanel
 {
-	private static final Color ORANGE = new Color(255, 152, 31);
-	private static final Color GREEN = new Color(0, 200, 83);
-	private static final Color RED = new Color(255, 80, 80);
-	private static final Color MUTED = new Color(170, 170, 170);
+	static final Color ORANGE = new Color(255, 152, 31);
+	static final Color GREEN = new Color(0, 200, 83);
+	static final Color RED = new Color(255, 90, 90);
+	static final Color MUTED = new Color(160, 160, 160);
+	private static final int TEXT_WIDTH = 108;
 
-	/** What the panel shows, copied from the run on the game thread. */
+	/** One line of the bring list. */
+	public static final class NeedRow
+	{
+		final String label;
+		final String status;
+		final Color color;
+		final int iconId;
+
+		public NeedRow(String label, String status, Color color, int iconId)
+		{
+			this.label = label;
+			this.status = status;
+			this.color = color;
+			this.iconId = iconId;
+		}
+	}
+
+	/** One stop on the route. */
+	public static final class StepRow
+	{
+		final String patch;
+		final String travel;
+		final String status;
+		final boolean done;
+		final boolean current;
+
+		public StepRow(String patch, String travel, String status, boolean done, boolean current)
+		{
+			this.patch = patch;
+			this.travel = travel;
+			this.status = status;
+			this.done = done;
+			this.current = current;
+		}
+	}
+
+	/** Everything the panel shows, copied from the run on the game thread. */
 	public static final class View
 	{
-		boolean active;
-		int done;
-		final List<String[]> needs;   // label, have text, colour key (ok/take/missing/optional)
-		final List<String[]> steps;   // patch, travel, status, state key (done/current/todo)
+		final boolean active;
+		final int done;
+		final List<NeedRow> needs;
+		final List<StepRow> steps;
 
-		public View(boolean active, int done, List<String[]> needs, List<String[]> steps)
+		public View(boolean active, int done, List<NeedRow> needs, List<StepRow> steps)
 		{
 			this.active = active;
 			this.done = done;
@@ -45,111 +86,161 @@ public class FarmRunPanel extends PluginPanel
 		}
 	}
 
-	private final JButton startButton = new JButton("Start herb run");
+	private final ItemManager itemManager;
+	private final JButton startButton = new JButton();
 	private final JButton skipButton = new JButton("Skip patch");
-	private final JLabel status = new JLabel();
-	private final JPanel needsList = new JPanel();
-	private final JPanel stepsList = new JPanel();
+	private final JLabel subtitle = new JLabel();
+	private final Progress progress = new Progress();
+	private final JPanel needsList = column();
+	private final JPanel stepsList = column();
 
-	public FarmRunPanel(Runnable onStartStop, Runnable onSkip)
+	public FarmRunPanel(ItemManager itemManager, Runnable onStartStop, Runnable onSkip)
 	{
+		this.itemManager = itemManager;
 		setLayout(new BorderLayout());
 		setBorder(new EmptyBorder(10, 10, 10, 10));
 
-		JPanel top = new JPanel();
-		top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
+		JPanel top = column();
 
 		JLabel title = new JLabel("Herb run");
 		title.setFont(FontManager.getRunescapeBoldFont());
 		title.setForeground(ORANGE);
 		top.add(title);
 
-		status.setForeground(MUTED);
-		status.setBorder(new EmptyBorder(2, 0, 8, 0));
-		top.add(status);
+		subtitle.setFont(FontManager.getRunescapeSmallFont());
+		subtitle.setForeground(MUTED);
+		top.add(subtitle);
+
+		progress.setBorder(new EmptyBorder(6, 0, 8, 0));
+		top.add(progress);
 
 		JPanel buttons = new JPanel(new GridLayout(1, 2, 6, 0));
+		buttons.setOpaque(false);
+		startButton.setFocusPainted(false);
+		skipButton.setFocusPainted(false);
 		startButton.addActionListener(e -> onStartStop.run());
 		skipButton.addActionListener(e -> onSkip.run());
 		buttons.add(startButton);
 		buttons.add(skipButton);
+		buttons.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
 		top.add(buttons);
 
 		top.add(heading("Bring"));
-		needsList.setLayout(new BoxLayout(needsList, BoxLayout.Y_AXIS));
 		top.add(needsList);
 
 		top.add(heading("Route"));
-		stepsList.setLayout(new BoxLayout(stepsList, BoxLayout.Y_AXIS));
 		top.add(stepsList);
 
-		JLabel hint = new JLabel("<html>Pick patches, seeds and teleports in the IronOS settings under \"Farm run: herbs\". "
-			+ "Bank items to take are outlined in orange.</html>");
+		JLabel hint = new JLabel(html("Choose patches, teleports and seeds in the IronOS settings under "
+			+ "Farm run: herbs. Items to take are outlined orange in your bank.", PluginPanel.PANEL_WIDTH - 20));
+		hint.setFont(FontManager.getRunescapeSmallFont());
 		hint.setForeground(MUTED);
-		hint.setBorder(new EmptyBorder(12, 0, 0, 0));
+		hint.setBorder(new EmptyBorder(14, 0, 0, 0));
 		top.add(hint);
 
 		add(top, BorderLayout.NORTH);
 	}
 
-	private static JLabel heading(String text)
-	{
-		JLabel l = new JLabel(text);
-		l.setFont(FontManager.getRunescapeBoldFont());
-		l.setForeground(Color.WHITE);
-		l.setBorder(new EmptyBorder(12, 0, 4, 0));
-		return l;
-	}
-
 	/** Refresh everything. Call on the Swing thread. */
 	public void show(View view)
 	{
-		startButton.setText(view.active ? "Stop run" : "Start herb run");
+		int total = view.steps.size();
+		startButton.setText(view.active ? "Stop run" : "Start run");
+		startButton.setEnabled(total > 0);
 		skipButton.setEnabled(view.active);
-		status.setText(view.active
-			? view.done + " of " + view.steps.size() + " patches planted"
-			: view.steps.isEmpty() ? "No patches selected in settings" : view.steps.size() + " patches in your route");
+		if (total == 0)
+		{
+			subtitle.setText("No patches chosen in settings");
+		}
+		else if (view.active)
+		{
+			subtitle.setText(view.done + " of " + total + " planted");
+		}
+		else
+		{
+			subtitle.setText(total + " patches in your route");
+		}
+		progress.set(view.active ? view.done : 0, Math.max(total, 1));
 
 		needsList.removeAll();
-		for (String[] n : view.needs)
+		for (NeedRow n : view.needs)
 		{
-			Color c = "ok".equals(n[2]) ? GREEN : "missing".equals(n[2]) ? RED : "optional".equals(n[2]) ? MUTED : ORANGE;
-			needsList.add(row(n[0], n[1], c, false));
+			needsList.add(needRow(n));
 		}
 
 		stepsList.removeAll();
 		int i = 1;
-		for (String[] s : view.steps)
+		for (StepRow s : view.steps)
 		{
-			boolean current = "current".equals(s[3]);
-			boolean done = "done".equals(s[3]);
-			JPanel box = new JPanel(new BorderLayout());
-			box.setBackground(current ? ColorScheme.DARKER_GRAY_HOVER_COLOR : ColorScheme.DARKER_GRAY_COLOR);
-			box.setBorder(BorderFactory.createCompoundBorder(
-				BorderFactory.createMatteBorder(0, 3, 0, 0, current ? ORANGE : done ? GREEN : ColorScheme.DARKER_GRAY_COLOR),
-				new EmptyBorder(5, 7, 5, 7)));
-			JLabel name = new JLabel((done ? "✓ " : i + ". ") + s[0]);
-			name.setForeground(done ? GREEN : Color.WHITE);
-			JLabel how = new JLabel(s[1]);
-			how.setForeground(MUTED);
-			JLabel state = new JLabel(s[2]);
-			state.setForeground(stateColor(s[2]));
-			JPanel text = new JPanel(new GridLayout(2, 1));
-			text.setOpaque(false);
-			text.add(name);
-			text.add(how);
-			box.add(text, BorderLayout.CENTER);
-			box.add(state, BorderLayout.EAST);
-			box.setMaximumSize(new Dimension(Integer.MAX_VALUE, 46));
-			stepsList.add(box);
-			JPanel gap = new JPanel();
-			gap.setPreferredSize(new Dimension(1, 4));
-			gap.setMaximumSize(new Dimension(Integer.MAX_VALUE, 4));
-			stepsList.add(gap);
-			i++;
+			stepsList.add(stepCard(i++, s));
+			stepsList.add(gap(4));
 		}
 		revalidate();
 		repaint();
+	}
+
+	private JPanel needRow(NeedRow n)
+	{
+		JPanel row = new JPanel(new BorderLayout(6, 0));
+		row.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		row.setBorder(new EmptyBorder(3, 4, 3, 6));
+
+		JLabel icon = new JLabel();
+		icon.setPreferredSize(new Dimension(36, 32));
+		icon.setHorizontalAlignment(SwingConstants.CENTER);
+		if (n.iconId > 0)
+		{
+			itemManager.getImage(n.iconId).addTo(icon);
+		}
+		row.add(icon, BorderLayout.WEST);
+
+		JLabel name = new JLabel(html(n.label, TEXT_WIDTH));
+		name.setForeground(Color.WHITE);
+		row.add(name, BorderLayout.CENTER);
+
+		JLabel status = new JLabel(n.status, SwingConstants.RIGHT);
+		status.setFont(FontManager.getRunescapeSmallFont());
+		status.setForeground(n.color);
+		row.add(status, BorderLayout.EAST);
+
+		JPanel wrap = column();
+		wrap.add(row);
+		wrap.add(gap(2));
+		return wrap;
+	}
+
+	private JPanel stepCard(int number, StepRow s)
+	{
+		Color accent = s.done ? GREEN : s.current ? ORANGE : ColorScheme.MEDIUM_GRAY_COLOR;
+		JPanel card = new JPanel(new BorderLayout(6, 0));
+		card.setBackground(s.current ? ColorScheme.DARKER_GRAY_HOVER_COLOR : ColorScheme.DARKER_GRAY_COLOR);
+		card.setBorder(BorderFactory.createCompoundBorder(
+			BorderFactory.createMatteBorder(0, 3, 0, 0, accent),
+			new EmptyBorder(6, 7, 6, 7)));
+
+		JLabel num = new JLabel(s.done ? "Done" : String.valueOf(number), SwingConstants.CENTER);
+		num.setFont(FontManager.getRunescapeSmallFont());
+		num.setForeground(accent);
+		num.setPreferredSize(new Dimension(26, 20));
+		card.add(num, BorderLayout.WEST);
+
+		JPanel text = column();
+		text.setOpaque(false);
+		JLabel name = new JLabel(s.patch);
+		name.setFont(FontManager.getRunescapeBoldFont());
+		name.setForeground(s.done ? MUTED : Color.WHITE);
+		JLabel how = new JLabel(html(s.travel, TEXT_WIDTH - 10));
+		how.setFont(FontManager.getRunescapeSmallFont());
+		how.setForeground(MUTED);
+		text.add(name);
+		text.add(how);
+		card.add(text, BorderLayout.CENTER);
+
+		JLabel status = new JLabel(s.done ? "" : s.status, SwingConstants.RIGHT);
+		status.setFont(FontManager.getRunescapeSmallFont());
+		status.setForeground(stateColor(s.status));
+		card.add(status, BorderLayout.EAST);
+		return card;
 	}
 
 	private static Color stateColor(String state)
@@ -162,21 +253,77 @@ public class FarmRunPanel extends PluginPanel
 		{
 			return RED;
 		}
+		if (state.startsWith("Weeds") || state.startsWith("Empty"))
+		{
+			return ORANGE;
+		}
 		return MUTED;
 	}
 
-	private static JPanel row(String left, String right, Color color, boolean bold)
+	private static JLabel heading(String text)
 	{
-		JPanel p = new JPanel(new BorderLayout());
-		p.setBorder(new EmptyBorder(2, 0, 2, 0));
-		JLabel l = new JLabel(left);
+		JLabel l = new JLabel(text);
+		l.setFont(FontManager.getRunescapeBoldFont());
 		l.setForeground(Color.WHITE);
-		JLabel r = new JLabel(right);
-		r.setForeground(color);
-		p.add(l, BorderLayout.CENTER);
-		p.add(r, BorderLayout.EAST);
-		p.setMaximumSize(new Dimension(Integer.MAX_VALUE, 22));
+		l.setBorder(new EmptyBorder(14, 0, 5, 0));
+		return l;
+	}
+
+	private static JPanel column()
+	{
+		JPanel p = new JPanel();
+		p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
+		p.setOpaque(false);
 		return p;
+	}
+
+	private static JPanel gap(int h)
+	{
+		JPanel g = new JPanel();
+		g.setOpaque(false);
+		g.setPreferredSize(new Dimension(1, h));
+		g.setMaximumSize(new Dimension(Integer.MAX_VALUE, h));
+		return g;
+	}
+
+	// Wraps long text inside a fixed width instead of pushing things off the panel
+	private static String html(String text, int width)
+	{
+		String safe = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+		return "<html><div style='width:" + width + "px'>" + safe + "</div></html>";
+	}
+
+	/** A thin progress bar in the run's colours. */
+	private static final class Progress extends JPanel
+	{
+		private int done;
+		private int total = 1;
+
+		Progress()
+		{
+			setOpaque(false);
+			setPreferredSize(new Dimension(PluginPanel.PANEL_WIDTH - 20, 20));
+			setMaximumSize(new Dimension(Integer.MAX_VALUE, 20));
+		}
+
+		void set(int done, int total)
+		{
+			this.done = done;
+			this.total = total;
+			repaint();
+		}
+
+		@Override
+		protected void paintComponent(Graphics g)
+		{
+			super.paintComponent(g);
+			int y = getHeight() / 2 - 3;
+			int w = getWidth();
+			g.setColor(ColorScheme.DARKER_GRAY_COLOR);
+			g.fillRect(0, y, w, 6);
+			g.setColor(done >= total ? GREEN : ORANGE);
+			g.fillRect(0, y, w * done / total, 6);
+		}
 	}
 
 	/** Turn a patch's saved farming state into a short status. */

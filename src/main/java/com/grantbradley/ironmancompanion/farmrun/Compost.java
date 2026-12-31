@@ -23,11 +23,11 @@ public enum Compost
 			case BOTTOMLESS:
 				return ItemReq.of("Bottomless compost bucket", 1, "Bottomless compost bucket");
 			case ULTRACOMPOST:
-				return ItemReq.of("Ultracompost", patches, "Ultracompost");
+				return ItemReq.supply("Ultracompost", patches, "Ultracompost");
 			case SUPERCOMPOST:
-				return ItemReq.of("Supercompost", patches, "Supercompost");
+				return ItemReq.supply("Supercompost", patches, "Supercompost");
 			case COMPOST:
-				return ItemReq.of("Compost", patches, "Compost");
+				return ItemReq.supply("Compost", patches, "Compost");
 			default:
 				return null;
 		}
