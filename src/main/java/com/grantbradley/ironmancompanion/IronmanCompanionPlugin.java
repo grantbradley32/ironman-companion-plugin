@@ -22,6 +22,7 @@ import net.runelite.api.Item;
 import net.runelite.api.ItemComposition;
 import net.runelite.api.ItemContainer;
 import net.runelite.api.Skill;
+import net.runelite.api.events.ActorDeath;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
@@ -443,6 +444,20 @@ public class IronmanCompanionPlugin extends Plugin
 			+ "|^The .+ has been treated with (ultra|super|)compost"
 			+ "|This .+ has already been (treated|fertilised) with (ultra|super|)compost"
 			+ "|The soil has been treated with (ultra|super|)compost");
+	private static final Pattern DIARY_DONE = Pattern.compile(
+		"[Cc]ongratulations! You have completed all of the (easy|medium|hard|elite) tasks in the (.+?) area");
+	private static final Pattern CLUE_DONE = Pattern.compile(
+		"You have completed ([\\d,]+) (beginner|easy|medium|hard|elite|master) Treasure Trails?");
+	private static final Pattern SLAYER_DONE = Pattern.compile(
+		"You have completed your task! You killed ([\\d,]+) ([^.]+)");
+	private static final Pattern KILL_COUNT = Pattern.compile(
+		"Your (?:completed )?(.+?) (?:kill |chest |success )?count is: ?([\\d,]+)");
+	private static final Pattern PERSONAL_BEST = Pattern.compile(
+		"(?i)duration: ?([0-9:.]+)[^(]*\\(new personal best\\)");
+	// The boss from the last kill count message, for the personal best that follows it
+	private String lastBoss;
+	private int lastBossTick = -100;
+
 	private static final Pattern QUEST_DONE = Pattern.compile("[Cc]ongratulations, you've completed a quest: (.+?)\\.?$");
 	private static final Pattern COMBAT_TASK = Pattern.compile("[Cc]ongratulations, you've completed an? (\\w+) combat task: (.+?)\\.?( \\(.*)?$");
 
@@ -481,24 +496,96 @@ public class IronmanCompanionPlugin extends Plugin
 		}
 
 		Matcher m = COLLECTION_LOG.matcher(msg);
-		if (m.find())
+		if (m.find() && config.shareCollectionLog())
 		{
 			Map<String, Object> e = newEvent("collection", "New collection log slot: " + m.group(1).trim());
 			e.put("item", m.group(1).trim());
 			shareLater(e);
 			return;
 		}
-		m = QUEST_DONE.matcher(msg);
+		m = DIARY_DONE.matcher(msg);
 		if (m.find())
+		{
+			if (config.shareDiaries())
+			{
+				String tier = m.group(1).substring(0, 1).toUpperCase() + m.group(1).substring(1);
+				Map<String, Object> e = newEvent("diary", "Completed the " + tier + " " + m.group(2).trim() + " Diary");
+				e.put("tier", m.group(1));
+				e.put("area", m.group(2).trim());
+				shareLater(e);
+			}
+			return;
+		}
+		m = CLUE_DONE.matcher(msg);
+		if (m.find())
+		{
+			if (config.shareClues())
+			{
+				String count = m.group(1);
+				Map<String, Object> e = newEvent("clue", "Finished a " + m.group(2) + " clue scroll (" + count + " total)");
+				e.put("tier", m.group(2));
+				e.put("count", Integer.parseInt(count.replace(",", "")));
+				shareLater(e);
+			}
+			return;
+		}
+		m = SLAYER_DONE.matcher(msg);
+		if (m.find())
+		{
+			if (config.shareSlayer())
+			{
+				shareLater(newEvent("slayer", "Finished a Slayer task: " + m.group(1) + " " + m.group(2).trim()));
+			}
+			return;
+		}
+		m = KILL_COUNT.matcher(msg);
+		if (m.find())
+		{
+			String boss = m.group(1).trim();
+			int kc = Integer.parseInt(m.group(2).replace(",", ""));
+			lastBoss = boss;
+			lastBossTick = client.getTickCount();
+			int every = config.shareKillCountEvery();
+			if (every > 0 && (kc == 1 || kc % every == 0))
+			{
+				Map<String, Object> e = newEvent("kc", kc == 1 ? "First " + boss + " kill!" : kc + " " + boss + " kills");
+				e.put("boss", boss);
+				e.put("count", kc);
+				shareLater(e);
+			}
+			return;
+		}
+		m = PERSONAL_BEST.matcher(msg);
+		if (m.find())
+		{
+			if (config.sharePersonalBests())
+			{
+				boolean known = lastBoss != null && client.getTickCount() - lastBossTick <= 5;
+				Map<String, Object> e = newEvent("pb", "New personal best" + (known ? " at " + lastBoss : "") + ": " + m.group(1));
+				if (known)
+				{
+					e.put("boss", lastBoss);
+				}
+				e.put("time", m.group(1));
+				shareLater(e);
+			}
+			return;
+		}
+		m = QUEST_DONE.matcher(msg);
+		if (m.find() && config.shareQuests())
 		{
 			shareLater(newEvent("quest", "Completed " + m.group(1).trim()));
 			return;
 		}
 		m = COMBAT_TASK.matcher(msg);
-		if (m.find())
+		if (m.find() && config.shareCombatTasks())
 		{
 			Map<String, Object> e = newEvent("combat", "Finished the " + m.group(1) + " combat task " + m.group(2).trim());
 			shareLater(e);
+			return;
+		}
+		if (!config.sharePets())
+		{
 			return;
 		}
 		if (msg.startsWith("You have a funny feeling like you're being followed")
@@ -510,6 +597,32 @@ public class IronmanCompanionPlugin extends Plugin
 		{
 			shareLater(newEvent("pet", "Got a duplicate pet"));
 		}
+	}
+
+	@Subscribe
+	public void onActorDeath(ActorDeath event)
+	{
+		if (event.getActor() != client.getLocalPlayer() || !config.shareDeaths())
+		{
+			return;
+		}
+		String where = client.isInInstancedRegion() ? null : describeArea();
+		shareLater(newEvent("death", where != null ? "Died " + where : "Died"));
+	}
+
+	// A rough place name from the map, for death posts
+	private String describeArea()
+	{
+		if (client.getLocalPlayer() == null)
+		{
+			return null;
+		}
+		WorldPoint p = client.getLocalPlayer().getWorldLocation();
+		if (p.getY() >= 3520 && p.getY() < 4000 && p.getX() >= 2944 && p.getX() < 3392)
+		{
+			return "in the Wilderness";
+		}
+		return null;
 	}
 
 	@Subscribe

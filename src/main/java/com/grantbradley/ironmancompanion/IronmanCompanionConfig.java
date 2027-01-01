@@ -92,9 +92,76 @@ public interface IronmanCompanionConfig extends Config
 	}
 
 	@ConfigSection(
+		name = "What to share",
+		description = "Which moments go to your friends in the IronOS app",
+		position = 10
+	)
+	String shareSection = "share";
+
+	@ConfigItem(position = 11, keyName = "shareCollectionLog", name = "Collection log slots", description = "New collection log slots", section = shareSection)
+	default boolean shareCollectionLog()
+	{
+		return true;
+	}
+
+	@ConfigItem(position = 12, keyName = "shareQuests", name = "Quests", description = "Quest completions", section = shareSection)
+	default boolean shareQuests()
+	{
+		return true;
+	}
+
+	@ConfigItem(position = 13, keyName = "sharePets", name = "Pets", description = "New and duplicate pets", section = shareSection)
+	default boolean sharePets()
+	{
+		return true;
+	}
+
+	@ConfigItem(position = 14, keyName = "shareDiaries", name = "Achievement diaries", description = "Finishing an area's easy, medium, hard or elite diary", section = shareSection)
+	default boolean shareDiaries()
+	{
+		return true;
+	}
+
+	@ConfigItem(position = 15, keyName = "shareCombatTasks", name = "Combat tasks", description = "Combat achievement tasks", section = shareSection)
+	default boolean shareCombatTasks()
+	{
+		return true;
+	}
+
+	@ConfigItem(position = 16, keyName = "shareClues", name = "Clue scrolls", description = "Finishing a clue scroll (Treasure Trail)", section = shareSection)
+	default boolean shareClues()
+	{
+		return true;
+	}
+
+	@ConfigItem(position = 17, keyName = "shareSlayer", name = "Slayer tasks", description = "Finishing a Slayer task", section = shareSection)
+	default boolean shareSlayer()
+	{
+		return true;
+	}
+
+	@ConfigItem(position = 18, keyName = "shareKillCountEvery", name = "Kill counts every", description = "Share your first kill of a boss and then every this many kills (0 turns it off)", section = shareSection)
+	default int shareKillCountEvery()
+	{
+		return 50;
+	}
+
+	@ConfigItem(position = 19, keyName = "sharePersonalBests", name = "Personal bests", description = "New personal best kill times", section = shareSection)
+	default boolean sharePersonalBests()
+	{
+		return true;
+	}
+
+	@ConfigItem(position = 20, keyName = "shareDeaths", name = "Deaths", description = "When you die", section = shareSection)
+	default boolean shareDeaths()
+	{
+		return true;
+	}
+
+	@ConfigSection(
 		name = "Farm run: herbs",
 		description = "Plan a herb run: which patches you have, how you travel to each, and what to plant",
-		position = 20
+		position = 30
 	)
 	String herbRunSection = "herbRun";
 
