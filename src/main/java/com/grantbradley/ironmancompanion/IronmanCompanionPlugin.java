@@ -152,7 +152,10 @@ public class IronmanCompanionPlugin extends Plugin
 	// Events waiting for a screenshot of the next frame, taken a tick later so popups are on screen
 	private final List<Map<String, Object>> awaitingShot = new ArrayList<>();
 	private int shotAtTick = -1;
-	private static final int SHOT_WIDTH = 640;
+	// Keep screenshots at their real size up to this width, so chat text stays sharp
+	private static final int SHOT_WIDTH = 1280;
+	// Firestore documents max out at 1 MB; stay well under that
+	private static final int SHOT_MAX_BASE64 = 700_000;
 
 	private FirebaseSync firebase;
 	private String lastUploadedTimers;
@@ -590,7 +593,31 @@ public class IronmanCompanionPlugin extends Plugin
 		}));
 	}
 
-	/** Shrinks the frame to a small JPEG (about 30-60 KB) and returns it as base64. */
+	private static String jpegBase64(BufferedImage image, float quality) throws IOException
+	{
+		Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpg");
+		if (!writers.hasNext())
+		{
+			return null;
+		}
+		ImageWriter writer = writers.next();
+		ImageWriteParam param = writer.getDefaultWriteParam();
+		param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+		param.setCompressionQuality(quality);
+		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		try (ImageOutputStream out = ImageIO.createImageOutputStream(bytes))
+		{
+			writer.setOutput(out);
+			writer.write(null, new IIOImage(image, null, null), param);
+		}
+		finally
+		{
+			writer.dispose();
+		}
+		return Base64.getEncoder().encodeToString(bytes.toByteArray());
+	}
+
+	/** Turns the frame into a sharp JPEG that fits in one Firestore event, as base64. */
 	private static String toSmallJpeg(Image frame)
 	{
 		try
@@ -605,31 +632,25 @@ public class IronmanCompanionPlugin extends Plugin
 			int outH = Math.max(1, h * outW / w);
 			BufferedImage small = new BufferedImage(outW, outH, BufferedImage.TYPE_INT_RGB);
 			Graphics2D g = small.createGraphics();
-			g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+			g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
 			g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
 			g.drawImage(frame, 0, 0, outW, outH, null);
 			g.dispose();
 
-			Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpg");
-			if (!writers.hasNext())
+			// Best quality that still fits
+			for (float quality : new float[]{0.92f, 0.85f, 0.75f, 0.6f})
 			{
-				return null;
+				String b64 = jpegBase64(small, quality);
+				if (b64 == null)
+				{
+					return null;
+				}
+				if (b64.length() <= SHOT_MAX_BASE64)
+				{
+					return b64;
+				}
 			}
-			ImageWriter writer = writers.next();
-			ImageWriteParam param = writer.getDefaultWriteParam();
-			param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
-			param.setCompressionQuality(0.7f);
-			ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-			try (ImageOutputStream out = ImageIO.createImageOutputStream(bytes))
-			{
-				writer.setOutput(out);
-				writer.write(null, new IIOImage(small, null, null), param);
-			}
-			finally
-			{
-				writer.dispose();
-			}
-			return Base64.getEncoder().encodeToString(bytes.toByteArray());
+			return null;
 		}
 		catch (Exception ex)
 		{
