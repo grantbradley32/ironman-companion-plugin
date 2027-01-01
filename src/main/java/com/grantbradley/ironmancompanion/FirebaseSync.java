@@ -143,6 +143,62 @@ class FirebaseSync
 	 * added you. Firestore only lets you read the push address of someone
 	 * whose friends list includes you, so others are skipped.
 	 */
+	// The friend's choices from the app: types they muted, and the smallest drop they care about
+	private static boolean wantsNotification(JsonObject fields, Map<String, Object> event)
+	{
+		Object type = event.get("type");
+		if (fields.has("mute") && fields.getAsJsonObject("mute").has("arrayValue"))
+		{
+			JsonObject arr = fields.getAsJsonObject("mute").getAsJsonObject("arrayValue");
+			if (arr.has("values"))
+			{
+				for (com.google.gson.JsonElement v : arr.getAsJsonArray("values"))
+				{
+					JsonObject o = v.getAsJsonObject();
+					if (o.has("stringValue") && o.get("stringValue").getAsString().equals(type))
+					{
+						return false;
+					}
+				}
+			}
+		}
+		if ("drop".equals(type) && fields.has("minDrop") && event.get("value") instanceof Number)
+		{
+			JsonObject min = fields.getAsJsonObject("minDrop");
+			long minDrop = min.has("integerValue") ? Long.parseLong(min.get("integerValue").getAsString())
+				: min.has("doubleValue") ? (long) min.get("doubleValue").getAsDouble() : 0;
+			return ((Number) event.get("value")).longValue() >= minDrop;
+		}
+		return true;
+	}
+
+	private static String notificationText(Map<String, Object> event)
+	{
+		String text = String.valueOf(event.get("title"));
+		if ("drop".equals(event.get("type")) && event.get("value") instanceof Number)
+		{
+			text += " (" + shortValue(((Number) event.get("value")).longValue()) + " gp)";
+		}
+		return text;
+	}
+
+	private static String shortValue(long v)
+	{
+		if (v >= 1_000_000_000L)
+		{
+			return String.format("%.2fB", v / 1e9);
+		}
+		if (v >= 1_000_000L)
+		{
+			return String.format("%.1fM", v / 1e6);
+		}
+		if (v >= 1_000L)
+		{
+			return (v / 1000) + "K";
+		}
+		return String.valueOf(v);
+	}
+
 	private void notifyFriends(Map<String, Object> event) throws IOException
 	{
 		JsonObject profile = getDoc("profiles/" + uid);
@@ -165,12 +221,24 @@ class FirebaseSync
 			{
 				continue;
 			}
-			String token = tokenDoc.getAsJsonObject("fields").getAsJsonObject("token").get("stringValue").getAsString();
+			JsonObject fields = tokenDoc.getAsJsonObject("fields");
+			if (!fields.has("token"))
+			{
+				continue;
+			}
+			if (!wantsNotification(fields, event))
+			{
+				continue; // they turned this kind off in the app
+			}
+			String token = fields.getAsJsonObject("token").get("stringValue").getAsString();
 			Map<String, Object> message = new LinkedHashMap<>();
 			message.put("to", token);
 			message.put("title", event.get("rsn") != null ? event.get("rsn") : "Your friend");
-			message.put("body", event.get("title"));
+			message.put("body", notificationText(event));
 			message.put("sound", "default");
+			Map<String, Object> data = new LinkedHashMap<>();
+			data.put("type", event.get("type"));
+			message.put("data", data);
 			messages.add(message);
 		}
 		if (messages.isEmpty())
