@@ -60,6 +60,16 @@ import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import java.awt.Image;
+import java.io.ByteArrayOutputStream;
+import java.util.Base64;
+import java.util.Iterator;
+import javax.imageio.IIOImage;
+import javax.imageio.ImageIO;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageWriter;
+import javax.imageio.stream.ImageOutputStream;
+import net.runelite.client.ui.DrawManager;
 import javax.swing.SwingUtilities;
 import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.NavigationButton;
@@ -135,6 +145,14 @@ public class IronmanCompanionPlugin extends Plugin
 
 	@Inject
 	private ScheduledExecutorService executor;
+
+	@Inject
+	private DrawManager drawManager;
+
+	// Events waiting for a screenshot of the next frame, taken a tick later so popups are on screen
+	private final List<Map<String, Object>> awaitingShot = new ArrayList<>();
+	private int shotAtTick = -1;
+	private static final int SHOT_WIDTH = 640;
 
 	private FirebaseSync firebase;
 	private String lastUploadedTimers;
@@ -528,9 +546,96 @@ public class IronmanCompanionPlugin extends Plugin
 		{
 			return;
 		}
+		if (config.shareScreenshots())
+		{
+			awaitingShot.add(event);
+			if (shotAtTick < 0)
+			{
+				shotAtTick = client.getTickCount() + 1;
+			}
+			return;
+		}
+		send(event);
+	}
+
+	private void send(Map<String, Object> event)
+	{
 		String email = config.firebaseEmail().trim();
 		String password = config.firebasePassword();
 		executor.execute(() -> firebase.addEvent(email, password, event));
+	}
+
+	// Called each tick: once it's time, grab the next drawn frame and attach it
+	private void takeWaitingScreenshot()
+	{
+		if (shotAtTick < 0 || client.getTickCount() < shotAtTick)
+		{
+			return;
+		}
+		shotAtTick = -1;
+		List<Map<String, Object>> events = new ArrayList<>(awaitingShot);
+		awaitingShot.clear();
+		drawManager.requestNextFrameListener(frame -> executor.execute(() ->
+		{
+			String jpeg = toSmallJpeg(frame);
+			for (Map<String, Object> e : events)
+			{
+				if (jpeg != null)
+				{
+					e.put("image", jpeg);
+					e.put("hasImage", true);
+				}
+				send(e);
+			}
+		}));
+	}
+
+	/** Shrinks the frame to a small JPEG (about 30-60 KB) and returns it as base64. */
+	private static String toSmallJpeg(Image frame)
+	{
+		try
+		{
+			int w = frame.getWidth(null);
+			int h = frame.getHeight(null);
+			if (w <= 0 || h <= 0)
+			{
+				return null;
+			}
+			int outW = Math.min(SHOT_WIDTH, w);
+			int outH = Math.max(1, h * outW / w);
+			BufferedImage small = new BufferedImage(outW, outH, BufferedImage.TYPE_INT_RGB);
+			Graphics2D g = small.createGraphics();
+			g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+			g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+			g.drawImage(frame, 0, 0, outW, outH, null);
+			g.dispose();
+
+			Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpg");
+			if (!writers.hasNext())
+			{
+				return null;
+			}
+			ImageWriter writer = writers.next();
+			ImageWriteParam param = writer.getDefaultWriteParam();
+			param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+			param.setCompressionQuality(0.7f);
+			ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+			try (ImageOutputStream out = ImageIO.createImageOutputStream(bytes))
+			{
+				writer.setOutput(out);
+				writer.write(null, new IIOImage(small, null, null), param);
+			}
+			finally
+			{
+				writer.dispose();
+			}
+			return Base64.getEncoder().encodeToString(bytes.toByteArray());
+		}
+		catch (Exception ex)
+		{
+			log.warn("Couldn't make the event screenshot", ex);
+			return null;
+		}
 	}
 
 	@Subscribe
@@ -569,6 +674,7 @@ public class IronmanCompanionPlugin extends Plugin
 	@Subscribe
 	public void onGameTick(GameTick tick)
 	{
+		takeWaitingScreenshot();
 		if (farmRun != null && farmRun.isActive())
 		{
 			Map<String, String> herbsHere = farming.herbStatesHere();

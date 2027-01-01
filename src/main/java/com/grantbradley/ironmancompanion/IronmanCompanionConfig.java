@@ -80,6 +80,17 @@ public interface IronmanCompanionConfig extends Config
 		return 1000000;
 	}
 
+	@ConfigItem(
+		position = 7,
+		keyName = "shareScreenshots",
+		name = "Attach screenshots",
+		description = "Add a small screenshot of the game to each shared event (like RuneLite's Screenshot plugin). Your chatbox is visible in it."
+	)
+	default boolean shareScreenshots()
+	{
+		return true;
+	}
+
 	@ConfigSection(
 		name = "Farm run: herbs",
 		description = "Plan a herb run: which patches you have, how you travel to each, and what to plant",
